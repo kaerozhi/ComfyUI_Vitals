@@ -1,0 +1,16 @@
+[project]
+name = "comfyui-vitals"
+version = "0.1.0"
+description = "A lightweight resource monitor for ComfyUI with CPU, RAM, NVIDIA GPU, VRAM and temperature readings."
+requires-python = ">=3.10"
+dependencies = ["psutil>=5.9.8", "nvidia-ml-py>=12.560.30"]
+license = { file = "LICENSE" }
+
+[project.urls]
+Repository = "https://github.com/bradsec/ComfyUI_Vitals"
+#  Used by Comfy Registry https://comfyregistry.org
+
+[tool.comfy]
+PublisherId = "bradsec"
+DisplayName = "ComfyUI-Vitals"
+Icon = ""

@@ -1,0 +1,48 @@
+# Python caches, test output and package builds
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Local environments and credentials
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Editor and operating-system files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Local agent notes, plans and research, not package documentation
+/AGENTS.md
+/CLAUDE.md
+/.agents/
+/.claude/
+/.codex/
+/.playwright-mcp/
+/plans/
+/notes/
+/scratch/
+/tmp/
+/PLAN.md
+/TODO.md
+/docs/
+
+# Generated logs and browser test output
+*.log
+playwright-report/
+test-results/
+node_modules/

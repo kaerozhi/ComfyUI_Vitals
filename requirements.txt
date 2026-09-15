@@ -1,0 +1,3 @@
+# ComfyUI already requires psutil. NVML reads NVIDIA metrics without CUDA allocation.
+psutil>=5.9.8
+nvidia-ml-py>=12.560.30
