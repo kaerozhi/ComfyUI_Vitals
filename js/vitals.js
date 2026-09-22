@@ -3,11 +3,12 @@ import { api } from "../../scripts/api.js";
 
 const HISTORY_LIMIT = 60;
 let activePanel = null;
-const preferences = { interval: 2000, gpu: "all", x: 80, y: 100 };
+const preferences = { interval: 2000, gpu: "all", x: 80, y: 100, mode: "sidebar" };
 try {
     const saved = JSON.parse(localStorage.getItem("ComfyUI.Vitals.preferences"));
     if (saved && typeof saved === "object") {
         if ([1000, 2000, 5000].includes(saved.interval)) preferences.interval = saved.interval;
+        if (["sidebar", "floating", "topbar"].includes(saved.mode)) preferences.mode = saved.mode;
         if (typeof saved.gpu === "string" && /^(all|[0-9]{1,4})$/.test(saved.gpu)) preferences.gpu = saved.gpu;
         for (const axis of ["x", "y"]) {
             if (typeof saved[axis] === "number" && Number.isFinite(saved[axis])) preferences[axis] = saved[axis];
@@ -117,6 +118,29 @@ function metric(label) {
     };
 }
 
+// The top bar is Vue-rendered, so it exposes no extension point that re-renders on
+// every sample. This is the ComfyUI top bar and its fallbacks, in priority order.
+// The first entry is overlaid (absolutely positioned) because the frontend sets a
+// computed margin on the right-hand actions; joining that flex row would break it.
+const TOPBAR_SELECTORS = [
+    '[data-testid="topbar-workflow-tabs"]',
+    '[data-testid="top-menu-actionbars"]',
+    '[data-testid="action-bar-card"]',
+];
+
+function findTopbarHost() {
+    for (const [index, selector] of TOPBAR_SELECTORS.entries()) {
+        const element = document.querySelector(selector);
+        if (element) return { element, overlay: index === 0 };
+    }
+    // The legacy menu is only usable when the old menu layout is active.
+    const legacy = app?.ui?.menuContainer;
+    if (legacy?.isConnected && legacy.getBoundingClientRect().width > 0) {
+        return { element: legacy, overlay: false };
+    }
+    return null;
+}
+
 function renderPanel(container) {
     if (activePanel) {
         activePanel.mount(container);
@@ -136,11 +160,14 @@ function renderPanel(container) {
         interval.append(option);
     }
     intervalLabel.append(interval);
-    const pause = element("button", "", "Pause");
+    const pause = element("button", "vitals-pause", "Pause");
     pause.type = "button";
     pause.setAttribute("aria-pressed", "false");
-    const detach = element("button", "", "Detach");
+    const detach = element("button", "vitals-dock", "Detach");
     detach.type = "button";
+    const topbar = element("button", "vitals-topbar-toggle", "Top bar");
+    topbar.type = "button";
+    topbar.title = "Show the compact readout in the ComfyUI top bar";
     const gpuLabel = element("label", "vitals-gpu-filter", "GPU");
     const gpuSelect = element("select");
     gpuSelect.setAttribute("aria-label", "GPU");
@@ -157,14 +184,14 @@ function renderPanel(container) {
     grip.hidden = true;
     grip.title = "Drag to move. Arrow keys move 10 pixels; Shift moves 40.";
     grip.setAttribute("aria-label", "Move Vitals bar");
-    controls.append(grip, intervalLabel, gpuLabel, pause, detach);
+    controls.append(grip, intervalLabel, gpuLabel, pause, detach, topbar);
     const cpu = metric("CPU");
     const ram = metric("RAM");
     const gpuContainer = element("div", "vitals-gpus");
     const gpuStatus = element("p", "vitals-detail");
     const footer = element("p", "vitals-footnote", "System-wide usage. Last 60 samples, 0–100%. Teal <70%, amber 70–89%, coral ≥90%. High GPU load is normal during generation.");
     panel.append(header, controls, cpu.card, ram.card, gpuContainer, gpuStatus, footer);
-    container.append(panel);
+    if (container) container.append(panel);
 
     const gpuCards = new Map();
     let timer = null;
@@ -172,9 +199,13 @@ function renderPanel(container) {
     let paused = false;
     let visible = false;
     let disposed = false;
-    let detached = false;
+    let placement = "sidebar";
     let docking = false;
-    let host = container;
+    let topbarRetry = null;
+    let topbarWatch = null;
+    let topbarHost = null;
+    let topbarRight = null;
+    let host = container ?? null;
     let placeholder = null;
     let drag = null;
     let restoredGPU = false;
@@ -183,7 +214,7 @@ function renderPanel(container) {
         for (const [id, cards] of gpuCards) {
             cards.group.hidden = gpuSelect.value !== "all" && gpuSelect.value !== id;
         }
-        if (detached) clampPosition();
+        if (placement === "floating") clampPosition();
     }
 
     function clampPosition(x, y) {
@@ -194,12 +225,125 @@ function renderPanel(container) {
 
     function showPlaceholder() {
         placeholder?.remove();
-        placeholder = element("p", "vitals-placeholder", "Vitals is in the floating bar. ");
+        if (!host) return;
+        const message = placement === "topbar"
+            ? "Vitals is showing in the top bar. "
+            : "Vitals is in the floating bar. ";
+        placeholder = element("p", "vitals-placeholder", message);
         const dock = element("button", "", "Dock here");
         dock.type = "button";
         dock.addEventListener("click", dockPanel);
         placeholder.append(dock);
         host.append(placeholder);
+    }
+
+    function saveMode() {
+        preferences.mode = placement;
+        savePreferences();
+    }
+
+    function syncControls() {
+        grip.hidden = placement !== "floating";
+        detach.textContent = placement === "floating" ? "Dock" : "Detach";
+        detach.title = placement === "floating" ? "Open Vitals sidebar and dock" : "Float the panel";
+        topbar.textContent = placement === "topbar" ? "Dock" : "Top bar";
+        topbar.title = placement === "topbar"
+            ? "Return the readout to the sidebar"
+            : "Show the compact readout in the ComfyUI top bar";
+    }
+
+    // The bar is Vue-managed and can be re-created at any time, so the strip puts
+    // itself back whenever it loses its host.
+    function positionTopbar(element) {
+        if (!element?.getBoundingClientRect) return;
+        const hostRect = element.getBoundingClientRect();
+        const actions = element.querySelector('[data-testid="integrated-tab-bar-actions"]');
+        const right = actions
+            ? Math.max(12, Math.round(hostRect.right - actions.getBoundingClientRect().left) + 8)
+            : Math.max(12, Math.round(hostRect.right - 64));
+        if (right === topbarRight) return;
+        topbarRight = right;
+        panel.style.right = `${right}px`;
+    }
+
+    function attachTopbar() {
+        const next = findTopbarHost();
+        if (!next) return false;
+        panel.classList.toggle("vitals-topbar-inline", !next.overlay);
+        if (panel.parentElement !== next.element) next.element.append(panel);
+        topbarHost = next.element;
+        if (next.overlay) positionTopbar(next.element);
+        else { panel.style.right = ""; topbarRight = null; }
+        return true;
+    }
+
+    function watchTopbar() {
+        if (topbarWatch) return;
+        topbarWatch = new MutationObserver(() => {
+            if (placement !== "topbar" || disposed) return;
+            // Cheap guard: only look for a host when the current one is gone.
+            if (panel.isConnected && topbarHost?.isConnected) return;
+            if (attachTopbar()) showPlaceholder();
+        });
+        topbarWatch.observe(document.body, { childList: true, subtree: true });
+    }
+
+    function stopTopbarWatch() {
+        topbarWatch?.disconnect();
+        topbarWatch = null;
+        clearInterval(topbarRetry);
+        topbarRetry = null;
+    }
+
+    function enterTopbar() {
+        stopTopbarWatch();
+        placement = "topbar";
+        panel.classList.remove("vitals-floating");
+        panel.classList.add("vitals-topbar");
+        panel.style.left = "";
+        panel.style.top = "";
+        syncControls();
+        saveMode();
+        if (attachTopbar()) showPlaceholder();
+        watchTopbar();
+        // Keeps re-attaching if the frontend rebuilds the bar, and gives up after
+        // 30 seconds if this ComfyUI build has no top bar at all.
+        let attempts = 0;
+        topbarRetry = setInterval(() => {
+            if (placement !== "topbar" || disposed) return;
+            const next = findTopbarHost();
+            if (!next) {
+                if (!topbarHost && ++attempts >= 60) {
+                    console.warn("ComfyUI-Vitals: no top bar found; keeping the sidebar panel.");
+                    finishDock();
+                }
+                return;
+            }
+            if (panel.parentElement !== next.element && attachTopbar()) showPlaceholder();
+        }, 1000);
+        visible = true;
+        observer.unobserve(panel);
+        observer.observe(panel);
+        if (allowed() && !timer && !request) void poll();
+    }
+
+    function enterFloating() {
+        placement = "floating";
+        stopTopbarWatch();
+        topbarHost = null;
+        topbarRight = null;
+        panel.classList.remove("vitals-topbar", "vitals-topbar-inline");
+        panel.classList.add("vitals-floating");
+        panel.style.right = "";
+        syncControls();
+        saveMode();
+        document.body.append(panel);
+        showPlaceholder();
+        clampPosition(preferences.x, preferences.y);
+        visible = true;
+        observer.unobserve(panel);
+        observer.observe(panel);
+        if (allowed() && !timer && !request) void poll();
     }
 
     function dockPanel() {
@@ -231,13 +375,18 @@ function renderPanel(container) {
 
     function finishDock() {
         docking = false;
-        detached = false;
+        placement = "sidebar";
+        stopTopbarWatch();
+        topbarHost = null;
+        topbarRight = null;
         placeholder?.remove();
-        panel.classList.remove("vitals-floating");
+        panel.classList.remove("vitals-floating", "vitals-topbar", "vitals-topbar-inline");
         panel.style.left = "";
         panel.style.top = "";
-        grip.hidden = true;
-        detach.textContent = "Detach";
+        panel.style.right = "";
+        syncControls();
+        saveMode();
+        if (!host) { enterFloating(); return; }
         host.append(panel);
         visible = true;
         observer.unobserve(panel);
@@ -246,16 +395,12 @@ function renderPanel(container) {
     }
 
     detach.addEventListener("click", () => {
-        if (detached) { dockPanel(); return; }
-        detached = true;
-        panel.classList.add("vitals-floating");
-        grip.hidden = false;
-        detach.textContent = "Dock";
-        detach.title = "Open Vitals sidebar and dock";
-        document.body.append(panel);
-        showPlaceholder();
-        clampPosition(preferences.x, preferences.y);
-        if (allowed() && !timer && !request) void poll();
+        if (placement === "floating") dockPanel();
+        else enterFloating();
+    });
+    topbar.addEventListener("click", () => {
+        if (placement === "topbar") dockPanel();
+        else enterTopbar();
     });
     gpuSelect.addEventListener("change", () => {
         preferences.gpu = gpuSelect.value;
@@ -289,7 +434,10 @@ function renderPanel(container) {
         clampPosition(rect.left + delta[0] * step, rect.top + delta[1] * step);
         savePosition();
     });
-    const onResize = () => { if (detached) clampPosition(); };
+    const onResize = () => {
+        if (placement === "floating") clampPosition();
+        else if (placement === "topbar" && topbarHost) positionTopbar(topbarHost);
+    };
     window.addEventListener("resize", onResize);
 
     function clearHistory() {
@@ -299,7 +447,7 @@ function renderPanel(container) {
     }
 
     function allowed() {
-        return !disposed && !paused && (detached || visible) && !document.hidden;
+        return !disposed && !paused && (placement !== "sidebar" || visible) && !document.hidden;
     }
 
     function stop(resetHistory = true) {
@@ -337,6 +485,7 @@ function renderPanel(container) {
                 const name = element("h3", "vitals-device-name");
                 const usage = metric("GPU");
                 const memory = metric("VRAM");
+                memory.card.classList.add("vitals-metric-absolute");
                 const shortName = element("h3", "vitals-device-short");
                 group.append(name, shortName, usage.card, memory.card);
                 gpuContainer.append(group);
@@ -423,12 +572,13 @@ function renderPanel(container) {
     const onVisibilityChange = () => sync(false);
     document.addEventListener("visibilitychange", onVisibilityChange);
     const observer = new IntersectionObserver(([entry]) => {
-        if (!detached && visible !== entry.isIntersecting) { visible = entry.isIntersecting; sync(false); }
+        if (placement === "sidebar" && visible !== entry.isIntersecting) { visible = entry.isIntersecting; sync(false); }
     });
     observer.observe(panel);
     function dispose() {
         disposed = true;
         stop();
+        stopTopbarWatch();
         observer.disconnect();
         document.removeEventListener("visibilitychange", onVisibilityChange);
         window.removeEventListener("resize", onResize);
@@ -440,35 +590,47 @@ function renderPanel(container) {
         mount(nextHost) {
             host = nextHost;
             if (docking) finishDock();
-            else if (detached) showPlaceholder();
+            else if (placement !== "sidebar") showPlaceholder();
         },
         unmount() {
             host = null;
             placeholder?.remove();
-            if (!detached) dispose();
+            if (placement === "sidebar") dispose();
+        },
+        place(mode) {
+            if (mode === "topbar") enterTopbar();
+            else if (mode === "floating") enterFloating();
         },
     };
+    syncControls();
 }
 
 app.registerExtension({
     name: "ComfyUI.Vitals",
     setup() {
-        if (typeof app.extensionManager?.registerSidebarTab !== "function") {
-            console.warn("ComfyUI-Vitals requires the ComfyUI sidebar extension API.");
-            return;
+        const sidebarApi = typeof app.extensionManager?.registerSidebarTab === "function";
+        if (!sidebarApi) {
+            console.warn("ComfyUI-Vitals needs the sidebar extension API to dock into the sidebar.");
         }
         const stylesheet = element("link");
         stylesheet.rel = "stylesheet";
         stylesheet.href = new URL("./vitals.css", import.meta.url).href;
         document.head.append(stylesheet);
-        app.extensionManager.registerSidebarTab({
-            id: "comfyui-vitals",
-            icon: "pi pi-chart-line",
-            title: "Vitals",
-            tooltip: "ComfyUI Vitals: system resources",
-            type: "custom",
-            render: renderPanel,
-            destroy: () => activePanel?.unmount(),
-        });
+        if (sidebarApi) {
+            app.extensionManager.registerSidebarTab({
+                id: "comfyui-vitals",
+                icon: "pi pi-chart-line",
+                title: "Vitals",
+                tooltip: "ComfyUI Vitals: system resources",
+                type: "custom",
+                render: renderPanel,
+                destroy: () => activePanel?.unmount(),
+            });
+        }
+        // A restored top bar or floating bar must not wait for the sidebar to be opened.
+        if (preferences.mode !== "sidebar") {
+            renderPanel(null);
+            activePanel?.place(preferences.mode);
+        }
     },
 });

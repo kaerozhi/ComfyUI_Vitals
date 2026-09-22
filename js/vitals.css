@@ -49,14 +49,57 @@
 .vitals-chart path { stroke: var(--vitals-load); stroke-width: 1.8; }
 .vitals-chart { background: repeating-linear-gradient(to top, var(--border-color, #555) 0 1px, transparent 1px 24px); }
 .vitals-controls select { max-width: 110px; }
+/* Quiet guides and a small endpoint keep the current reading easy to locate. */
+.vitals-chart {
+    overflow: visible;
+    background: repeating-linear-gradient(to top, color-mix(in srgb, currentColor 10%, transparent) 0 1px, transparent 1px 24px);
+}
+.vitals-chart .vitals-chart-area { fill: var(--vitals-load); fill-opacity: 0.09; stroke: none; }
+.vitals-chart-marker { fill: var(--vitals-load); }
+.vitals-metric { border-bottom-color: color-mix(in srgb, currentColor 12%, transparent); }
+.vitals-device-name { font-weight: 600; }
+
+.vitals-device-short { display: none; }
+.vitals-compact-detail { display: none; }
+
+/* The floating bar and the top bar both show the compact readout; only the
+   placement around it differs. */
+:is(.vitals-floating, .vitals-topbar) .vitals-header,
+:is(.vitals-floating, .vitals-topbar) .vitals-footnote,
+:is(.vitals-floating, .vitals-topbar) > .vitals-detail,
+:is(.vitals-floating, .vitals-topbar) .vitals-metric .vitals-detail { display: none; }
+:is(.vitals-floating, .vitals-topbar) .vitals-metric { width: 96px; flex-shrink: 0; padding: 0; border: 0; }
+:is(.vitals-floating, .vitals-topbar) > .vitals-metric { align-self: flex-end; }
+:is(.vitals-floating, .vitals-topbar) .vitals-value { font-size: 16px; }
+:is(.vitals-floating, .vitals-topbar) .vitals-metric-heading { min-height: 20px; }
+:is(.vitals-floating, .vitals-topbar) .vitals-metric-heading h3 { font-size: 10px; }
+:is(.vitals-floating, .vitals-topbar) .vitals-chart { height: 26px; margin-top: 3px; }
+:is(.vitals-floating, .vitals-topbar) .vitals-gpus,
+:is(.vitals-floating, .vitals-topbar) .vitals-gpu { display: flex; align-items: center; gap: 12px; }
+:is(.vitals-floating, .vitals-topbar) .vitals-gpu {
+    display: grid; grid-template-columns: 96px 96px; gap: 4px 12px;
+    padding-left: 12px;
+    border-left: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+:is(.vitals-floating, .vitals-topbar) .vitals-device-name { display: none; }
+:is(.vitals-floating, .vitals-topbar) .vitals-device-short {
+    display: block; grid-column: 1 / -1; margin: 0; min-width: 0;
+    font-size: 10px; line-height: 16px; font-weight: 500;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+:is(.vitals-floating, .vitals-topbar) .vitals-compact-detail {
+    display: block; height: 14px; margin: 3px 0 0;
+    font-size: 10px; line-height: 14px; white-space: nowrap;
+    font-variant-numeric: tabular-nums; opacity: 0.8;
+}
+
 .vitals-floating {
     position: fixed; z-index: 1100; display: flex; align-items: center; gap: 12px;
     width: max-content; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px);
     overflow: auto; padding: 8px 12px; border: 1px solid var(--border-color, #555);
     border-radius: 8px; box-shadow: 0 4px 18px #0004;
+    border-color: color-mix(in srgb, currentColor 20%, transparent);
 }
-.vitals-floating .vitals-header, .vitals-floating .vitals-footnote,
-.vitals-floating > .vitals-detail { display: none; }
 .vitals-floating .vitals-controls {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px; flex-shrink: 0; width: 208px; padding-right: 12px;
@@ -70,47 +113,60 @@
 .vitals-floating .vitals-controls button, .vitals-floating .vitals-controls select { padding: 3px 6px; min-height: 28px; font-size: 11px; }
 .vitals-floating .vitals-grip { display: inline-flex; align-items: center; gap: 6px; cursor: grab; touch-action: none; font-weight: 600; }
 .vitals-floating .vitals-grip:active { cursor: grabbing; }
-.vitals-floating .vitals-metric { width: 96px; flex-shrink: 0; padding: 0; border: 0; }
-.vitals-floating .vitals-value { font-size: 16px; }
-.vitals-floating .vitals-metric-heading h3 { font-size: 10px; }
-.vitals-floating .vitals-chart { height: 22px; margin-top: 3px; }
-.vitals-floating .vitals-metric .vitals-detail { display: none; }
-.vitals-floating .vitals-gpus, .vitals-floating .vitals-gpu { display: flex; align-items: center; gap: 12px; }
-.vitals-floating .vitals-device-name { width: 72px; margin: 0; font-size: 10px; max-height: 44px; overflow: hidden; }
+
+/* Top bar strip. The primary host is the ComfyUI workflow tab bar, where the strip
+   is overlaid on the right so it never disturbs the frontend's own flex layout. */
+.vitals-topbar {
+    position: absolute; z-index: 5; top: 0; right: 60px; height: 100%;
+    display: flex; align-items: center; gap: 14px;
+    width: max-content; max-width: calc(100% - 300px);
+    padding: 0 4px;
+    color: var(--fg-color, #ddd);
+    font-size: 11px; line-height: 1;
+    background: transparent; border: 0; box-shadow: none;
+    pointer-events: auto;
+}
+.vitals-topbar-inline {
+    position: static; height: auto; max-width: 100%;
+    padding: 2px 4px 1px;
+}
+.vitals-topbar .vitals-header,
+.vitals-topbar .vitals-footnote,
+.vitals-topbar > .vitals-detail,
+.vitals-topbar .vitals-metric .vitals-detail,
+.vitals-topbar .vitals-compact-detail { display: none; }
+.vitals-topbar .vitals-metric {
+    display: inline-flex; align-items: center; gap: 6px;
+    width: auto; padding: 0; border: 0; flex-shrink: 0;
+}
+.vitals-topbar > .vitals-metric { align-self: center; }
+.vitals-topbar .vitals-metric-heading {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 0;
+}
+.vitals-topbar .vitals-metric-heading h3 { font-size: 9px; letter-spacing: 0.06em; opacity: 0.7; }
+.vitals-topbar .vitals-value { font-size: 12px; }
+.vitals-topbar .vitals-chart { width: 52px; height: 20px; margin: 0; }
+.vitals-topbar .vitals-chart-marker { display: none; }
+.vitals-topbar .vitals-metric-absolute .vitals-compact-detail {
+    display: inline; height: auto; margin: 0; font-size: 9px; opacity: 0.6;
+}
+.vitals-topbar .vitals-gpus,
+.vitals-topbar .vitals-gpu { display: inline-flex; align-items: center; gap: 12px; }
+.vitals-topbar .vitals-gpus {
+    padding-left: 14px;
+    border-left: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+.vitals-topbar .vitals-gpu { padding-left: 0; border-left: 0; }
+.vitals-topbar .vitals-device-short { display: none; }
+.vitals-topbar .vitals-controls {
+    display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+    padding-left: 12px; opacity: 0; transition: opacity 0.15s ease;
+    border-left: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+.vitals-topbar:hover .vitals-controls, .vitals-topbar .vitals-controls:focus-within { opacity: 1; }
+.vitals-topbar .vitals-controls > *:not(button) { display: none; }
+.vitals-topbar .vitals-controls .vitals-pause { display: none; }
+.vitals-topbar .vitals-controls button { min-height: 22px; padding: 1px 8px; font-size: 10px; white-space: nowrap; }
+
 .vitals-placeholder { padding: 16px; font-size: 13px; }
 .vitals-placeholder button { cursor: pointer; }
-
-.vitals-device-short { display: none; }
-.vitals-floating .vitals-device-name { display: none; }
-.vitals-floating .vitals-device-short {
-    display: block; grid-column: 1 / -1; margin: 0; min-width: 0;
-    font-size: 10px; line-height: 16px; font-weight: 500;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-
-/* Quiet guides and a small endpoint keep the current reading easy to locate. */
-.vitals-chart {
-    overflow: visible;
-    background: repeating-linear-gradient(to top, color-mix(in srgb, currentColor 10%, transparent) 0 1px, transparent 1px 24px);
-}
-.vitals-chart .vitals-chart-area { fill: var(--vitals-load); fill-opacity: 0.09; stroke: none; }
-.vitals-chart-marker { fill: var(--vitals-load); }
-.vitals-metric { border-bottom-color: color-mix(in srgb, currentColor 12%, transparent); }
-.vitals-device-name { font-weight: 600; }
-.vitals-floating .vitals-chart { height: 26px; }
-.vitals-floating .vitals-metric-heading { min-height: 20px; }
-.vitals-floating { border-color: color-mix(in srgb, currentColor 20%, transparent); }
-
-.vitals-floating .vitals-gpu {
-    display: grid; grid-template-columns: 96px 96px; gap: 4px 12px;
-    padding-left: 12px;
-    border-left: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-}
-.vitals-floating > .vitals-metric { align-self: flex-end; }
-
-.vitals-compact-detail { display: none; }
-.vitals-floating .vitals-compact-detail {
-    display: block; height: 14px; margin: 3px 0 0;
-    font-size: 10px; line-height: 14px; white-space: nowrap;
-    font-variant-numeric: tabular-nums; opacity: 0.8;
-}

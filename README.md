@@ -1,8 +1,9 @@
 # ComfyUI-Vitals - Resource monitor for ComfyUI
 
 A lightweight resource monitor for ComfyUI with CPU, RAM, NVIDIA GPU, VRAM and
-temperature readings. View usage in the sidebar or detach a compact, movable bar
-while working on your workflow. No workflow nodes or connections are required.
+temperature readings. View usage in the sidebar, pin a compact line to the top
+bar, or detach a movable bar while working on your workflow. No workflow nodes or
+connections are required.
 
 ## Features
 
@@ -15,6 +16,7 @@ while working on your workflow. No workflow nodes or connections are required.
   GPU display filter.
 - Detachable bar with a visible move handle, keyboard movement and automatic
   docking back into the sidebar.
+- Optional top bar line that stays visible without opening the sidebar.
 - Refresh intervals of 1, 2 or 5 seconds, plus Pause and Resume.
 - Sampling stops when the monitor is closed, paused or in a hidden browser tab.
 - No chart libraries, sampling subprocesses, CUDA allocations or outbound requests.
@@ -28,6 +30,15 @@ while working on your workflow. No workflow nodes or connections are required.
 ### Detached bar
 
 ![Detached Vitals bar with compact Pause and Dock controls, CPU and RAM graphs, and GPU and VRAM readings](preview_detached.png)
+
+### Top bar
+
+![Vitals readout overlaid on the right of the ComfyUI workflow tab bar](preview_topbar.png)
+
+The top bar readout is a single compact line - CPU, RAM, GPU and VRAM with small
+history traces - overlaid on the right of the ComfyUI top bar, next to the user
+avatar. It is always visible without opening the sidebar, which is useful when
+screen space is at a premium. Absolute VRAM stays visible as `12.0 / 24.0 GiB`.
 
 ## Requirements
 
@@ -88,13 +99,15 @@ installation have not been verified.
 | Refresh | Choose 1, 2 or 5 seconds. Default: 2 seconds. |
 | Pause / Resume | Stop or restart resource updates. |
 | Detach | Move the monitor into a compact floating bar. |
+| Top bar / Dock | Move the readout into the ComfyUI top bar as a single compact line, or return it to the sidebar. |
 | Move icon / Vitals label | Drag the bar. With the handle focused, use arrow keys; hold Shift to move farther. |
 | Dock | Open the Vitals sidebar automatically and return the bar to it. |
-| Dock here | Return the floating bar to an already open Vitals sidebar. |
+| Dock here | Return the floating or top bar readout to an already open Vitals sidebar. |
 | GPU | Show all detected NVIDIA GPUs or one device. Appears only with multiple GPUs. |
 
-Use **Dock** to return the floating bar to the sidebar, then close the sidebar
-to dismiss the monitor. **Pause** stops updates without dismissing it.
+Use **Dock** to return the floating bar or the top bar readout to the sidebar,
+then close the sidebar to dismiss the monitor. **Pause** stops updates without
+dismissing it.
 
 The floating bar uses compact rows of controls beside the graphs, with an extra
 GPU selector row when multiple devices are detected.
@@ -116,8 +129,10 @@ tabs stop polling; returning resumes updates with a break in the trace to mark
 the unsampled period. The break does not represent its duration. Pause, request
 errors, closing the monitor and refresh interval changes reset history.
 
-Refresh interval, GPU selection and floating position are saved locally in your browser. Restored positions stay within the
-viewport. History and open/closed state are not saved. Top docking is not included.
+Refresh interval, GPU selection, floating position and the chosen placement
+(sidebar, floating or top bar) are saved locally in your browser. Restored
+positions stay within the viewport, and a restored top bar readout appears
+without opening the sidebar. History and open/closed state are not saved.
 
 ## Understanding the readings
 
