@@ -8,7 +8,7 @@ try {
     const saved = JSON.parse(localStorage.getItem("ComfyUI.Vitals.preferences"));
     if (saved && typeof saved === "object") {
         if ([1000, 2000, 5000].includes(saved.interval)) preferences.interval = saved.interval;
-        if (["sidebar", "floating", "topbar"].includes(saved.mode)) preferences.mode = saved.mode;
+        if (["sidebar", "floating", "topbar", "actionbar"].includes(saved.mode)) preferences.mode = saved.mode;
         if (typeof saved.gpu === "string" && /^(all|[0-9]{1,4})$/.test(saved.gpu)) preferences.gpu = saved.gpu;
         for (const axis of ["x", "y"]) {
             if (typeof saved[axis] === "number" && Number.isFinite(saved[axis])) preferences[axis] = saved[axis];
@@ -118,15 +118,20 @@ function metric(label) {
     };
 }
 
-// The top bar is Vue-rendered, so it exposes no extension point that re-renders on
-// every sample. This is the ComfyUI top bar and its fallbacks, in priority order.
-// The first entry is overlaid (absolutely positioned) because the frontend sets a
-// computed margin on the right-hand actions; joining that flex row would break it.
+// ComfyUI renders both host bars itself, so neither offers an extension point that
+// re-renders on every sample: the strip injects DOM and drives its own refresh loop.
+//
+// The top bar's row is shared with the workflow tabs and with a right-hand action
+// group whose margin the frontend computes from the tab widths, so the strip is
+// overlaid on that row instead of joining it. The action bar is a flex column whose
+// width comes from its first row, so a second row can be appended without widening
+// the card - and unlike the top bar it never competes with the workflow tabs.
 const TOPBAR_SELECTORS = [
     '[data-testid="topbar-workflow-tabs"]',
     '[data-testid="top-menu-actionbars"]',
-    '[data-testid="action-bar-card"]',
 ];
+
+const ACTIONBAR_SELECTOR = '[data-testid="action-bar-card"]';
 
 function findTopbarHost() {
     for (const [index, selector] of TOPBAR_SELECTORS.entries()) {
@@ -139,6 +144,20 @@ function findTopbarHost() {
         return { element: legacy, overlay: false };
     }
     return null;
+}
+
+function findActionBarHost() {
+    const card = document.querySelector(ACTIONBAR_SELECTOR);
+    if (!card) return null;
+    // A collapsed or hidden action bar must not swallow the strip, and the card has
+    // to be wide enough to lay the readings out on one row.
+    const rect = card.getBoundingClientRect();
+    if (rect.width < 240 || rect.height < 20) return null;
+    return { element: card, overlay: false };
+}
+
+function findBarHost(mode) {
+    return mode === "actionbar" ? findActionBarHost() : findTopbarHost();
 }
 
 function renderPanel(container) {
@@ -168,6 +187,9 @@ function renderPanel(container) {
     const topbar = element("button", "vitals-topbar-toggle", "Top bar");
     topbar.type = "button";
     topbar.title = "Show the compact readout in the ComfyUI top bar";
+    const actionbar = element("button", "vitals-actionbar-toggle", "Action bar");
+    actionbar.type = "button";
+    actionbar.title = "Show the compact readout as a second row of the ComfyUI action bar";
     const gpuLabel = element("label", "vitals-gpu-filter", "GPU");
     const gpuSelect = element("select");
     gpuSelect.setAttribute("aria-label", "GPU");
@@ -184,7 +206,7 @@ function renderPanel(container) {
     grip.hidden = true;
     grip.title = "Drag to move. Arrow keys move 10 pixels; Shift moves 40.";
     grip.setAttribute("aria-label", "Move Vitals bar");
-    controls.append(grip, intervalLabel, gpuLabel, pause, detach, topbar);
+    controls.append(grip, intervalLabel, gpuLabel, pause, detach, topbar, actionbar);
     const cpu = metric("CPU");
     const ram = metric("RAM");
     const gpuContainer = element("div", "vitals-gpus");
@@ -201,9 +223,9 @@ function renderPanel(container) {
     let disposed = false;
     let placement = "sidebar";
     let docking = false;
-    let topbarRetry = null;
-    let topbarWatch = null;
-    let topbarHost = null;
+    let barRetry = null;
+    let barWatch = null;
+    let barHostElement = null;
     let topbarRight = null;
     let host = container ?? null;
     let placeholder = null;
@@ -226,10 +248,8 @@ function renderPanel(container) {
     function showPlaceholder() {
         placeholder?.remove();
         if (!host) return;
-        const message = placement === "topbar"
-            ? "Vitals is showing in the top bar. "
-            : "Vitals is in the floating bar. ";
-        placeholder = element("p", "vitals-placeholder", message);
+        const where = { topbar: "top bar", actionbar: "action bar" }[placement] ?? "floating bar";
+        placeholder = element("p", "vitals-placeholder", `Vitals is in the ${where}. `);
         const dock = element("button", "", "Dock here");
         dock.type = "button";
         dock.addEventListener("click", dockPanel);
@@ -246,14 +266,20 @@ function renderPanel(container) {
         grip.hidden = placement !== "floating";
         detach.textContent = placement === "floating" ? "Dock" : "Detach";
         detach.title = placement === "floating" ? "Open Vitals sidebar and dock" : "Float the panel";
-        topbar.textContent = placement === "topbar" ? "Dock" : "Top bar";
-        topbar.title = placement === "topbar"
-            ? "Return the readout to the sidebar"
-            : "Show the compact readout in the ComfyUI top bar";
+        // Each bar button docks when it is the active placement, and moves there otherwise.
+        for (const bar of [
+            { button: topbar, mode: "topbar", label: "Top bar" },
+            { button: actionbar, mode: "actionbar", label: "Action bar" },
+        ]) {
+            bar.button.textContent = placement === bar.mode ? "Dock" : bar.label;
+            bar.button.title = placement === bar.mode
+                ? "Return the readout to the sidebar"
+                : `Show the compact readout in the ComfyUI ${bar.label.toLowerCase()}`;
+        }
     }
 
-    // The bar is Vue-managed and can be re-created at any time, so the strip puts
-    // itself back whenever it loses its host.
+    // Both host bars are Vue-managed and can be re-created at any time, so the strip
+    // puts itself back whenever it loses its host.
     function positionTopbar(element) {
         if (!element?.getBoundingClientRect) return;
         const hostRect = element.getBoundingClientRect();
@@ -266,60 +292,70 @@ function renderPanel(container) {
         panel.style.right = `${right}px`;
     }
 
-    function attachTopbar() {
-        const next = findTopbarHost();
+    function isBarPlacement() {
+        return placement === "topbar" || placement === "actionbar";
+    }
+
+    function attachBar() {
+        const next = findBarHost(placement);
         if (!next) return false;
-        panel.classList.toggle("vitals-topbar-inline", !next.overlay);
+        // The action bar lays its own row out in normal flow; the top bar is overlaid,
+        // and only its inline fallback joins the host's flow.
+        panel.classList.toggle(
+            "vitals-topbar-inline",
+            placement !== "actionbar" && !next.overlay,
+        );
         if (panel.parentElement !== next.element) next.element.append(panel);
-        topbarHost = next.element;
+        barHostElement = next.element;
         if (next.overlay) positionTopbar(next.element);
         else { panel.style.right = ""; topbarRight = null; }
         return true;
     }
 
-    function watchTopbar() {
-        if (topbarWatch) return;
-        topbarWatch = new MutationObserver(() => {
-            if (placement !== "topbar" || disposed) return;
+    function watchBar() {
+        if (barWatch) return;
+        barWatch = new MutationObserver(() => {
+            if (!isBarPlacement() || disposed) return;
             // Cheap guard: only look for a host when the current one is gone.
-            if (panel.isConnected && topbarHost?.isConnected) return;
-            if (attachTopbar()) showPlaceholder();
+            if (panel.isConnected && barHostElement?.isConnected) return;
+            if (attachBar()) showPlaceholder();
         });
-        topbarWatch.observe(document.body, { childList: true, subtree: true });
+        barWatch.observe(document.body, { childList: true, subtree: true });
     }
 
-    function stopTopbarWatch() {
-        topbarWatch?.disconnect();
-        topbarWatch = null;
-        clearInterval(topbarRetry);
-        topbarRetry = null;
+    function stopBarWatch() {
+        barWatch?.disconnect();
+        barWatch = null;
+        clearInterval(barRetry);
+        barRetry = null;
     }
 
-    function enterTopbar() {
-        stopTopbarWatch();
-        placement = "topbar";
+    function enterBar(mode) {
+        stopBarWatch();
+        placement = mode;
         panel.classList.remove("vitals-floating");
         panel.classList.add("vitals-topbar");
+        panel.classList.toggle("vitals-actionbar", mode === "actionbar");
         panel.style.left = "";
         panel.style.top = "";
         syncControls();
         saveMode();
-        if (attachTopbar()) showPlaceholder();
-        watchTopbar();
+        if (attachBar()) showPlaceholder();
+        watchBar();
         // Keeps re-attaching if the frontend rebuilds the bar, and gives up after
-        // 30 seconds if this ComfyUI build has no top bar at all.
+        // 30 seconds if this ComfyUI build has no usable bar.
         let attempts = 0;
-        topbarRetry = setInterval(() => {
-            if (placement !== "topbar" || disposed) return;
-            const next = findTopbarHost();
+        barRetry = setInterval(() => {
+            if (!isBarPlacement() || disposed) return;
+            const next = findBarHost(placement);
             if (!next) {
-                if (!topbarHost && ++attempts >= 60) {
-                    console.warn("ComfyUI-Vitals: no top bar found; keeping the sidebar panel.");
+                if (!barHostElement && ++attempts >= 60) {
+                    console.warn(`ComfyUI-Vitals: no ${placement} found; keeping the sidebar panel.`);
                     finishDock();
                 }
                 return;
             }
-            if (panel.parentElement !== next.element && attachTopbar()) showPlaceholder();
+            if (panel.parentElement !== next.element && attachBar()) showPlaceholder();
         }, 1000);
         visible = true;
         observer.unobserve(panel);
@@ -329,10 +365,10 @@ function renderPanel(container) {
 
     function enterFloating() {
         placement = "floating";
-        stopTopbarWatch();
-        topbarHost = null;
+        stopBarWatch();
+        barHostElement = null;
         topbarRight = null;
-        panel.classList.remove("vitals-topbar", "vitals-topbar-inline");
+        panel.classList.remove("vitals-topbar", "vitals-topbar-inline", "vitals-actionbar");
         panel.classList.add("vitals-floating");
         panel.style.right = "";
         syncControls();
@@ -376,11 +412,11 @@ function renderPanel(container) {
     function finishDock() {
         docking = false;
         placement = "sidebar";
-        stopTopbarWatch();
-        topbarHost = null;
+        stopBarWatch();
+        barHostElement = null;
         topbarRight = null;
         placeholder?.remove();
-        panel.classList.remove("vitals-floating", "vitals-topbar", "vitals-topbar-inline");
+        panel.classList.remove("vitals-floating", "vitals-topbar", "vitals-topbar-inline", "vitals-actionbar");
         panel.style.left = "";
         panel.style.top = "";
         panel.style.right = "";
@@ -400,7 +436,11 @@ function renderPanel(container) {
     });
     topbar.addEventListener("click", () => {
         if (placement === "topbar") dockPanel();
-        else enterTopbar();
+        else enterBar("topbar");
+    });
+    actionbar.addEventListener("click", () => {
+        if (placement === "actionbar") dockPanel();
+        else enterBar("actionbar");
     });
     gpuSelect.addEventListener("change", () => {
         preferences.gpu = gpuSelect.value;
@@ -436,7 +476,7 @@ function renderPanel(container) {
     });
     const onResize = () => {
         if (placement === "floating") clampPosition();
-        else if (placement === "topbar" && topbarHost) positionTopbar(topbarHost);
+        else if (placement === "topbar" && barHostElement) positionTopbar(barHostElement);
     };
     window.addEventListener("resize", onResize);
 
@@ -578,7 +618,7 @@ function renderPanel(container) {
     function dispose() {
         disposed = true;
         stop();
-        stopTopbarWatch();
+        stopBarWatch();
         observer.disconnect();
         document.removeEventListener("visibilitychange", onVisibilityChange);
         window.removeEventListener("resize", onResize);
@@ -598,7 +638,7 @@ function renderPanel(container) {
             if (placement === "sidebar") dispose();
         },
         place(mode) {
-            if (mode === "topbar") enterTopbar();
+            if (mode === "topbar" || mode === "actionbar") enterBar(mode);
             else if (mode === "floating") enterFloating();
         },
     };

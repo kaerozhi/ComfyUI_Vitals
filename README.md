@@ -35,10 +35,20 @@ connections are required.
 
 ![Vitals readout overlaid on the right of the ComfyUI workflow tab bar](preview_topbar.png)
 
-The top bar readout is a single compact line - CPU, RAM, GPU and VRAM with small
-history traces - overlaid on the right of the ComfyUI top bar, next to the user
-avatar. It is always visible without opening the sidebar, which is useful when
-screen space is at a premium. Absolute VRAM stays visible as `12.0 / 24.0 GiB`.
+### Action bar
+
+![Vitals readout as a second row of the ComfyUI action bar, below its button row](preview_actionbar.png)
+
+Both bar placements show the same single compact line - CPU, RAM, GPU and VRAM
+with small history traces - and both stay visible without opening the sidebar,
+which is useful when screen space is at a premium. Absolute VRAM stays visible as
+`12.0 / 24.0 GiB`.
+
+**Top bar** overlays the line on the right of the ComfyUI top bar, next to the
+user avatar. **Action bar** appends it as a second row of the action bar card,
+right-aligned so the readings sit under that card's own controls. The card is a
+flex column sized by its first row, so the extra row does not widen it, and the
+row is independent of the workflow tabs.
 
 ## Requirements
 
@@ -102,10 +112,10 @@ installation have not been verified.
 | Top bar / Dock | Move the readout into the ComfyUI top bar as a single compact line, or return it to the sidebar. |
 | Move icon / Vitals label | Drag the bar. With the handle focused, use arrow keys; hold Shift to move farther. |
 | Dock | Open the Vitals sidebar automatically and return the bar to it. |
-| Dock here | Return the floating or top bar readout to an already open Vitals sidebar. |
+| Dock here | Return the floating bar or any bar readout to an already open Vitals sidebar. |
 | GPU | Show all detected NVIDIA GPUs or one device. Appears only with multiple GPUs. |
 
-Use **Dock** to return the floating bar or the top bar readout to the sidebar,
+Use **Dock** to return the floating bar or either bar readout to the sidebar,
 then close the sidebar to dismiss the monitor. **Pause** stops updates without
 dismissing it.
 
@@ -130,8 +140,8 @@ the unsampled period. The break does not represent its duration. Pause, request
 errors, closing the monitor and refresh interval changes reset history.
 
 Refresh interval, GPU selection, floating position and the chosen placement
-(sidebar, floating or top bar) are saved locally in your browser. Restored
-positions stay within the viewport, and a restored top bar readout appears
+(sidebar, floating, top bar or action bar) are saved locally in your browser.
+Restored positions stay within the viewport, and a restored bar readout appears
 without opening the sidebar. History and open/closed state are not saved.
 
 ## Understanding the readings

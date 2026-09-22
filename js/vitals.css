@@ -114,59 +114,91 @@
 .vitals-floating .vitals-grip { display: inline-flex; align-items: center; gap: 6px; cursor: grab; touch-action: none; font-weight: 600; }
 .vitals-floating .vitals-grip:active { cursor: grabbing; }
 
-/* Top bar strip. The primary host is the ComfyUI workflow tab bar, where the strip
-   is overlaid on the right so it never disturbs the frontend's own flex layout. */
-.vitals-topbar {
-    position: absolute; z-index: 5; top: 0; right: 60px; height: 100%;
+/* Compact readout strip. Two hosts share these rules: the top bar, where the strip
+   is overlaid on the right of the workflow tab row, and the action bar, where it is
+   appended as a second row of the card. */
+:is(.vitals-topbar, .vitals-actionbar) {
     display: flex; align-items: center; gap: 14px;
-    width: max-content; max-width: calc(100% - 300px);
-    padding: 0 4px;
+    width: max-content;
     color: var(--fg-color, #ddd);
     font-size: 11px; line-height: 1;
     background: transparent; border: 0; box-shadow: none;
     pointer-events: auto;
 }
-.vitals-topbar-inline {
-    position: static; height: auto; max-width: 100%;
-    padding: 2px 4px 1px;
-}
-.vitals-topbar .vitals-header,
-.vitals-topbar .vitals-footnote,
-.vitals-topbar > .vitals-detail,
-.vitals-topbar .vitals-metric .vitals-detail,
-.vitals-topbar .vitals-compact-detail { display: none; }
-.vitals-topbar .vitals-metric {
+:is(.vitals-topbar, .vitals-actionbar) .vitals-header,
+:is(.vitals-topbar, .vitals-actionbar) .vitals-footnote,
+:is(.vitals-topbar, .vitals-actionbar) > .vitals-detail,
+:is(.vitals-topbar, .vitals-actionbar) .vitals-metric .vitals-detail,
+:is(.vitals-topbar, .vitals-actionbar) .vitals-compact-detail { display: none; }
+:is(.vitals-topbar, .vitals-actionbar) .vitals-metric {
     display: inline-flex; align-items: center; gap: 6px;
     width: auto; padding: 0; border: 0; flex-shrink: 0;
 }
-.vitals-topbar > .vitals-metric { align-self: center; }
-.vitals-topbar .vitals-metric-heading {
+:is(.vitals-topbar, .vitals-actionbar) > .vitals-metric { align-self: center; }
+:is(.vitals-topbar, .vitals-actionbar) .vitals-metric-heading {
     display: inline-flex; align-items: center; gap: 5px; min-height: 0;
 }
-.vitals-topbar .vitals-metric-heading h3 { font-size: 9px; letter-spacing: 0.06em; opacity: 0.7; }
-.vitals-topbar .vitals-value { font-size: 12px; }
-.vitals-topbar .vitals-chart { width: 52px; height: 20px; margin: 0; }
-.vitals-topbar .vitals-chart-marker { display: none; }
-.vitals-topbar .vitals-metric-absolute .vitals-compact-detail {
+:is(.vitals-topbar, .vitals-actionbar) .vitals-metric-heading h3 { font-size: 9px; letter-spacing: 0.06em; opacity: 0.7; }
+:is(.vitals-topbar, .vitals-actionbar) .vitals-value { font-size: 12px; }
+:is(.vitals-topbar, .vitals-actionbar) .vitals-chart { width: 52px; height: 20px; margin: 0; }
+:is(.vitals-topbar, .vitals-actionbar) .vitals-chart-marker { display: none; }
+:is(.vitals-topbar, .vitals-actionbar) .vitals-metric-absolute .vitals-compact-detail {
     display: inline; height: auto; margin: 0; font-size: 9px; opacity: 0.6;
 }
-.vitals-topbar .vitals-gpus,
-.vitals-topbar .vitals-gpu { display: inline-flex; align-items: center; gap: 12px; }
-.vitals-topbar .vitals-gpus {
+:is(.vitals-topbar, .vitals-actionbar) .vitals-gpus,
+:is(.vitals-topbar, .vitals-actionbar) .vitals-gpu { display: inline-flex; align-items: center; gap: 12px; }
+:is(.vitals-topbar, .vitals-actionbar) .vitals-gpus {
     padding-left: 14px;
     border-left: 1px solid color-mix(in srgb, currentColor 14%, transparent);
 }
-.vitals-topbar .vitals-gpu { padding-left: 0; border-left: 0; }
-.vitals-topbar .vitals-device-short { display: none; }
-.vitals-topbar .vitals-controls {
+:is(.vitals-topbar, .vitals-actionbar) .vitals-gpu { padding-left: 0; border-left: 0; }
+:is(.vitals-topbar, .vitals-actionbar) .vitals-device-short { display: none; }
+:is(.vitals-topbar, .vitals-actionbar) .vitals-controls {
     display: flex; align-items: center; gap: 6px; flex-shrink: 0;
     padding-left: 12px; opacity: 0; transition: opacity 0.15s ease;
     border-left: 1px solid color-mix(in srgb, currentColor 14%, transparent);
 }
-.vitals-topbar:hover .vitals-controls, .vitals-topbar .vitals-controls:focus-within { opacity: 1; }
-.vitals-topbar .vitals-controls > *:not(button) { display: none; }
-.vitals-topbar .vitals-controls .vitals-pause { display: none; }
-.vitals-topbar .vitals-controls button { min-height: 22px; padding: 1px 8px; font-size: 10px; white-space: nowrap; }
+:is(.vitals-topbar, .vitals-actionbar):hover .vitals-controls,
+:is(.vitals-topbar, .vitals-actionbar) .vitals-controls:focus-within { opacity: 1; }
+:is(.vitals-topbar, .vitals-actionbar) .vitals-controls > *:not(button) { display: none; }
+:is(.vitals-topbar, .vitals-actionbar) .vitals-controls .vitals-pause { display: none; }
+:is(.vitals-topbar, .vitals-actionbar) .vitals-controls button { min-height: 22px; padding: 1px 8px; font-size: 10px; white-space: nowrap; }
+
+/* Top bar: overlaid on the right of the workflow tab row, so it never disturbs the
+   frontend's own flex layout or the computed margin on that row's action group. */
+.vitals-topbar {
+    position: absolute; z-index: 5; top: 0; right: 60px; height: 100%;
+    max-width: calc(100% - 300px);
+    padding: 0 4px;
+}
+.vitals-topbar-inline {
+    position: static; height: auto; max-width: 100%;
+    padding: 2px 4px 1px;
+}
+
+/* Action bar: a second row of the action bar card. That card is a flex column whose
+   width comes from its first row, so this row spans the card without widening it,
+   and unlike the top bar it never competes with the workflow tabs for space. The
+   card's parent caps the whole area at 6rem, so keep this row's box small.
+   The row is right-aligned so the readings sit under the card's own right-hand
+   controls instead of floating in the middle of the canvas. */
+.vitals-actionbar {
+    position: static; height: auto;
+    width: 100%; max-width: 100%;
+    justify-content: flex-end;
+    padding: 5px 0 0;
+    border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+
+/* The controls only appear on hover but still take up room, so put them first in the
+   row: the readings then end flush with the right edge of their host instead of
+   leaving a gap the width of the hidden controls. */
+:is(.vitals-topbar, .vitals-actionbar) .vitals-controls {
+    order: -1;
+    padding-left: 0; padding-right: 12px;
+    border-left: 0;
+    border-right: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
 
 .vitals-placeholder { padding: 16px; font-size: 13px; }
 .vitals-placeholder button { cursor: pointer; }

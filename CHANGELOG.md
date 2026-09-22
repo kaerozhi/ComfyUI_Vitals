@@ -2,17 +2,22 @@
 
 ## Unreleased
 
-- Add a **Top bar** placement: a single compact line with CPU, RAM, GPU and VRAM
-  traces, overlaid on the right of the ComfyUI top bar next to the user avatar.
-  It stays visible without opening the sidebar, and restores on reload.
+- Add **Top bar** and **Action bar** placements: the same single compact line with
+  CPU, RAM, GPU and VRAM traces, either overlaid on the right of the ComfyUI top
+  bar next to the user avatar, or appended as a second row of the action bar card
+  and right-aligned under that card's own controls. Both stay visible without
+  opening the sidebar and restore on reload.
 - Place the strip without joining the frontend's flex row, because the top bar
-  sets a computed margin on its own right-hand actions.
-- Re-attach the strip automatically when the frontend rebuilds the top bar, and
-  fall back to the sidebar if the build has no top bar at all.
-- Persist the placement (sidebar, floating or top bar) alongside the other
-  preferences.
-- Add `tests/browser_topbar.py` covering placement, live updates, self re-attach
-  and the round trip back to the sidebar.
+  sets a computed margin on its own right-hand actions. The action bar row spans
+  the card's existing width, so it never competes with the workflow tabs.
+- Order the hover-only controls before the readings, so the readings end flush
+  with their host instead of leaving a gap the width of the hidden controls.
+- Re-attach the strip automatically when the frontend rebuilds either bar, and
+  fall back to the sidebar when the chosen bar is missing or collapsed.
+- Persist the placement (sidebar, floating, top bar or action bar) alongside the
+  other preferences.
+- Add `tests/browser_topbar.py` and `tests/browser_actionbar.py` covering
+  placement, live updates, self re-attach and the round trip back to the sidebar.
 - R02: Exclude the entire local `docs/` directory from Git.
 - R03: Continue detecting other NVIDIA GPUs when a device handle or name is unavailable.
 - R04: Preserve dependency import errors on subsequent sampling requests.
