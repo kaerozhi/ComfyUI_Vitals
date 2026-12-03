@@ -198,8 +198,16 @@
     padding: 2px 4px 1px;
 }
 
+/* The action bar card is a flex column sized by its widest row. Once the readout row
+   is the wider one, the card grows to the left of the buttons, which then sit at the
+   card's left edge with dead space to their right. Right-align the card's own button
+   row so both rows end at the same edge; the card background is transparent, so the
+   leftover space on the left is invisible. The marker class is set by the extension
+   only while the strip lives in that card. */
+.vitals-actionbar-host > :first-child:not(.vitals-panel) { justify-content: flex-end; }
+
 /* Action bar: a second row of the action bar card. That card is a flex column whose
-   width comes from its first row, so this row spans the card without widening it,
+   width comes from its widest row, so this row spans the card without widening it,
    and unlike the top bar it never competes with the workflow tabs for space. The
    card's parent caps the whole area at 6rem, so keep this row's box small.
    The row is right-aligned so the readings sit under the card's own right-hand

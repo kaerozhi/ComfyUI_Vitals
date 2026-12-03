@@ -409,11 +409,27 @@ function renderPanel(container) {
             "vitals-topbar-inline",
             placement !== "actionbar" && !next.overlay,
         );
+        // The card is a flex column sized by its widest row. Marking the host lets the
+        // stylesheet right-align the card's button row against the readings, so both
+        // rows end at the same edge instead of leaving a gap on the right.
+        for (const marked of document.querySelectorAll(".vitals-actionbar-host")) {
+            if (marked !== next.element) marked.classList.remove("vitals-actionbar-host");
+        }
+        next.element.classList.toggle("vitals-actionbar-host", placement === "actionbar");
         if (panel.parentElement !== next.element) next.element.append(panel);
         barHostElement = next.element;
         if (next.overlay) positionTopbar(next.element);
         else { panel.style.right = ""; topbarRight = null; }
         return true;
+    }
+
+    // Drop the host marker when the strip moves somewhere else, so the action bar
+    // returns to the frontend's own layout.
+    function releaseBarHost() {
+        for (const marked of document.querySelectorAll(".vitals-actionbar-host")) {
+            marked.classList.remove("vitals-actionbar-host");
+        }
+        barHostElement = null;
     }
 
     function watchBar() {
@@ -470,7 +486,7 @@ function renderPanel(container) {
     function enterFloating() {
         placement = "floating";
         stopBarWatch();
-        barHostElement = null;
+        releaseBarHost();
         topbarRight = null;
         panel.classList.remove("vitals-topbar", "vitals-topbar-inline", "vitals-actionbar");
         panel.classList.add("vitals-floating");
@@ -517,7 +533,7 @@ function renderPanel(container) {
         docking = false;
         placement = "sidebar";
         stopBarWatch();
-        barHostElement = null;
+        releaseBarHost();
         topbarRight = null;
         placeholder?.remove();
         panel.classList.remove("vitals-floating", "vitals-topbar", "vitals-topbar-inline", "vitals-actionbar");
@@ -765,6 +781,7 @@ function renderPanel(container) {
         disposed = true;
         stop();
         stopBarWatch();
+        releaseBarHost();
         observer.disconnect();
         document.removeEventListener("visibilitychange", onVisibilityChange);
         window.removeEventListener("resize", onResize);

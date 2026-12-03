@@ -63,6 +63,10 @@ with tabular figures and right alignment, so `7%` and `100%` take the same space
 and nothing shifts sideways as the numbers change. Without that, the action bar
 card would resize on every refresh and drag its own menu row along with it.
 
+In the action bar, the card's button row is right-aligned while the readout is
+attached, so the readings and the buttons end at the same edge instead of the
+buttons sitting at the card's left edge with a gap to their right.
+
 ## Requirements
 
 - A working ComfyUI installation with the custom-sidebar extension API.

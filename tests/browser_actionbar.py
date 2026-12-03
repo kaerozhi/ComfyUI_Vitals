@@ -130,6 +130,26 @@ async def run():
             assert drift["x"] <= 1 and drift["width"] <= 1, \
                 f"readings of different widths move the action bar card: {drift}"
 
+            # The card is sized by its widest row. Once the readings are wider than the
+            # buttons, the card grows leftwards and the buttons would sit at its left
+            # edge with dead space to their right. Both rows must end at the same edge.
+            edges = await strip.evaluate("""el => {
+                const card = el.parentElement;
+                const box = card.getBoundingClientRect();
+                const row = card.children[0];
+                const kids = [...row.children]
+                    .filter(node => node.getBoundingClientRect().width > 0);
+                const last = kids[kids.length - 1];
+                return {
+                    marked: card.classList.contains('vitals-actionbar-host'),
+                    buttonGap: Math.round(box.right - last.getBoundingClientRect().right),
+                    stripGap: Math.round(box.right - el.getBoundingClientRect().right),
+                };
+            }""")
+            assert edges["marked"], "action bar host was not marked for the stylesheet"
+            assert edges["buttonGap"] <= 8 and edges["stripGap"] <= 8, \
+                f"readings and buttons do not share a right edge: {edges}"
+
             card = page.locator(CARD)
             box = await card.bounding_box()
             await page.screenshot(path=shot)
@@ -164,6 +184,8 @@ async def run():
                   "self re-attach, Dock returns to the sidebar")
             print(f"     card holds still across readings: x drift {drift['x']}px, "
                   f"width drift {drift['width']}px over {drift['samples']} samples")
+            print(f"     right edges: buttons {edges['buttonGap']}px, "
+                  f"readings {edges['stripGap']}px from the card edge")
             print(f"     screenshots: {shot}")
         finally:
             await browser.close()

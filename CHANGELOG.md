@@ -28,6 +28,12 @@
   Previously the action bar card, which is sized by its widest row, dragged its own
   left edge -- and the menu row above it -- sideways on every refresh. Both
   placements are now checked for that drift in the browser tests.
+- Right-align the action bar's button row while the readout lives in that card, so
+  the readings and the buttons share a right edge. The card is sized by its widest
+  row, and once the readings became the wider one the buttons were left sitting at
+  the card's left edge with dead space to their right. The extension marks the card
+  only while the strip is attached and clears the mark when it moves, so the action
+  bar returns to the frontend's own layout.
 - Add **Top bar** and **Action bar** placements: the same single compact line with
   CPU, RAM, GPU and VRAM traces, either overlaid on the right of the ComfyUI top
   bar next to the user avatar, or appended as a second row of the action bar card
