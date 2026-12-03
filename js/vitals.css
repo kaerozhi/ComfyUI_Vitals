@@ -77,7 +77,7 @@
 :is(.vitals-floating, .vitals-topbar) .vitals-gpus,
 :is(.vitals-floating, .vitals-topbar) .vitals-gpu { display: flex; align-items: center; gap: 12px; }
 :is(.vitals-floating, .vitals-topbar) .vitals-gpu {
-    display: grid; grid-template-columns: 96px 96px; gap: 4px 12px;
+    display: grid; grid-template-columns: repeat(3, 96px); gap: 4px 12px;
     padding-left: 12px;
     border-left: 1px solid color-mix(in srgb, currentColor 12%, transparent);
 }
@@ -142,7 +142,8 @@
 :is(.vitals-topbar, .vitals-actionbar) .vitals-value { font-size: 12px; }
 :is(.vitals-topbar, .vitals-actionbar) .vitals-chart { width: 52px; height: 20px; margin: 0; }
 :is(.vitals-topbar, .vitals-actionbar) .vitals-chart-marker { display: none; }
-:is(.vitals-topbar, .vitals-actionbar) .vitals-metric-absolute .vitals-compact-detail {
+:is(.vitals-topbar, .vitals-actionbar) .vitals-metric-absolute .vitals-compact-detail,
+:is(.vitals-topbar, .vitals-actionbar) .vitals-metric-power .vitals-compact-detail {
     display: inline; height: auto; margin: 0; font-size: 9px; opacity: 0.6;
 }
 :is(.vitals-topbar, .vitals-actionbar) .vitals-gpus,

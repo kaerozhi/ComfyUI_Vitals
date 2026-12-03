@@ -6,6 +6,7 @@ import logging
 from aiohttp import web
 from server import PromptServer
 
+from . import purge
 from .service import SamplingService
 
 WEB_DIRECTORY = "./js"
@@ -36,6 +37,13 @@ service = SamplingService()
 @PromptServer.instance.routes.get("/vitals/stats")
 async def vitals_stats(_request):
     return web.json_response(await service.get(), headers={"Cache-Control": "no-store"})
+
+
+@PromptServer.instance.routes.post("/vitals/purge")
+async def vitals_purge(_request):
+    """Drop cached models and execution outputs, then report the memory change."""
+    result = await purge.purge()
+    return web.json_response(result, headers={"Cache-Control": "no-store"})
 
 
 PromptServer.instance.app.on_cleanup.append(service.close)

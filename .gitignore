@@ -43,6 +43,7 @@ Thumbs.db
 
 # Generated logs and browser test output
 *.log
+*_shot*.png
 playwright-report/
 test-results/
 node_modules/

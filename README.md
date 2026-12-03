@@ -1,17 +1,25 @@
 # ComfyUI-Vitals - Resource monitor for ComfyUI
 
-A lightweight resource monitor for ComfyUI with CPU, RAM, NVIDIA GPU, VRAM and
-temperature readings. View usage in the sidebar, pin a compact line to the top
-bar, or detach a movable bar while working on your workflow. No workflow nodes or
+A lightweight resource monitor for ComfyUI with CPU, RAM, NVIDIA GPU, VRAM,
+temperature and board power readings. View usage in the sidebar, pin a compact
+line to the top bar, or detach a movable bar while working on your workflow. It
+can also drop cached models and execution outputs on demand. No workflow nodes or
 connections are required.
 
 ## Features
 
 - CPU model, physical core and logical processor counts in the sidebar.
-- CPU and RAM usage, plus utilization, VRAM and temperature for each NVIDIA GPU.
+- CPU and RAM usage, plus utilization, VRAM, temperature and board power for each
+  NVIDIA GPU.
+- Power draw in watts against the card's enforced limit, so a saturated GPU
+  pulling well under its limit is visible at a glance.
+- A **Clear cache** control in the panel and a **Clear memory cache** entry in the
+  canvas context menu, for reclaiming VRAM and the execution output cache when
+  switching to a heavier workflow.
 - Shaded history graphs with a latest-reading marker and subtle guides.
 - Usage colors: teal below 70%, amber from 70% to
-  below 90%, and coral at 90% or above.
+  below 90%, and coral at 90% or above. The power card scales against the card's
+  own limit, with coral at 85% of it.
 - Automatic detection of multiple NVIDIA GPUs, with an All GPUs / individual
   GPU display filter.
 - Detachable bar with a visible move handle, keyboard movement and automatic
@@ -39,10 +47,10 @@ connections are required.
 
 ![Vitals readout as a second row of the ComfyUI action bar, below its button row](preview_actionbar.png)
 
-Both bar placements show the same single compact line - CPU, RAM, GPU and VRAM
-with small history traces - and both stay visible without opening the sidebar,
-which is useful when screen space is at a premium. Absolute VRAM stays visible as
-`12.0 / 24.0 GiB`.
+Both bar placements show the same single compact line - CPU, RAM, GPU, VRAM and
+power with small history traces - and both stay visible without opening the
+sidebar, which is useful when screen space is at a premium. Absolute VRAM stays
+visible as `12.0 / 24.0 GiB`, and power as `210 / 450 W`.
 
 **Top bar** overlays the line on the right of the ComfyUI top bar, next to the
 user avatar. **Action bar** appends it as a second row of the action bar card,
@@ -61,7 +69,8 @@ row is independent of the workflow tabs.
 CPU and RAM monitoring work without NVIDIA hardware. AMD, Intel, Apple GPU and
 MIG-specific monitoring are not implemented. An unavailable GPU sensor shows
 `N/A` without hiding other available readings. A device that cannot be enumerated
-does not prevent detection of other GPUs.
+does not prevent detection of other GPUs. Power draw and the enforced power limit
+come from NVML, so they follow the same availability as the other GPU readings.
 
 ## Installation
 
@@ -113,6 +122,7 @@ installation have not been verified.
 | Move icon / Vitals label | Drag the bar. With the handle focused, use arrow keys; hold Shift to move farther. |
 | Dock | Open the Vitals sidebar automatically and return the bar to it. |
 | Dock here | Return the floating bar or any bar readout to an already open Vitals sidebar. |
+| Clear cache | Unload cached models, drop the execution output cache and re-read memory. |
 | GPU | Show all detected NVIDIA GPUs or one device. Appears only with multiple GPUs. |
 
 Use **Dock** to return the floating bar or either bar readout to the sidebar,
@@ -132,7 +142,27 @@ available memory, calculated from the existing total and used readings.
 Graphs hold up to 60 samples on a fixed 0 to 100% scale, with the newest reading
 on the right. The whole trace uses the current reading's color. High GPU usage
 during generation is normal; these colors indicate utilization, not faults or
-temperature warnings.
+temperature warnings. The power card is the exception: its trace is the share of
+the card's enforced power limit in use, so the same colors mean "how hard the card
+is being pushed against its cap" rather than a percentage of an arbitrary ceiling.
+
+## Clearing caches
+
+**Clear cache** in the panel and **Clear memory cache** in the canvas context menu
+both ask ComfyUI to unload every cached model, drop the execution output cache and
+empty the CUDA allocator cache. Use it when switching to a model that needs much
+more memory than the one you just ran, for example from a small workflow to a
+large video model: the previous model otherwise stays resident and the next run
+either starts slowly or spills to system RAM.
+
+The request is handed to ComfyUI's prompt worker rather than executed inside the
+HTTP handler, so it never races a running prompt. If a prompt is already running
+the response says the clear is queued and the memory is released as soon as that
+prompt finishes. The toast reports how much VRAM and RAM came back, and the panel
+re-reads immediately so the change is visible without waiting for the next tick.
+
+Clearing is not a substitute for a ComfyUI restart: it releases what ComfyUI
+tracks, and the operating system may still hold freed pages briefly.
 
 History is preserved when docking, detaching or switching browser tabs. Hidden
 tabs stop polling; returning resumes updates with a break in the trace to mark
@@ -151,6 +181,15 @@ without opening the sidebar. History and open/closed state are not saved.
 - **GPU and VRAM:** system-wide readings for each physical NVIDIA GPU visible
   to NVML. The GPU selector does not change ComfyUI's execution device. NVML
   indices are not necessarily CUDA device indices.
+- **PWR:** board power draw in watts as reported by NVML, against the card's
+  enforced power limit. The card reads `draw / limit W` in compact modes and
+  `N W` with `Limit N W · N W headroom` in the sidebar. A GPU near 100% load that
+  draws well under its limit is waiting on something else - CPU work, a slow disk,
+  a swap to system RAM, or a model split across devices - so the workflow, not the
+  card, is the bottleneck.
+- **Power limit:** the enforced limit NVML reports, which is usually below the
+  marketing wattage and can differ from it after a BIOS or vendor profile change.
+  If a driver does not expose it, the card falls back to a 600 W reference scale.
 - **Memory units:** GiB. Temperature is shown in degrees Celsius.
 - **N/A:** unavailable sensor or CPU baseline warmup. CPU can show N/A on the
   first sample and after a long pause.
@@ -176,11 +215,17 @@ the monitor closes.
 The read-only `/vitals/stats` endpoint uses the ComfyUI server's access controls.
 Clients that can access it can read system-wide resource metrics.
 
+`POST /vitals/purge` unloads cached models and drops the execution cache. It has
+no effect on a running prompt other than queuing the release behind it, and it
+cannot start, queue or cancel prompts. Like `/vitals/stats` it uses the ComfyUI
+server's access controls, so any client that can reach the API can free memory.
+
 ## Compatibility
 
-Tested on **ComfyUI 0.35.0**, **frontend 1.52.7**, **Python 3.12.12**, Linux and an
-NVIDIA RTX 3090. Multiple-GPU display and partial sensor failures were tested
-with simulated devices; physical multi-GPU hardware remains unverified.
+Tested on **ComfyUI 0.45.0**, **frontend 1.59.1**, **Python 3.12**, Windows and an
+NVIDIA RTX 4090, and previously on ComfyUI 0.35.0, frontend 1.52.7, Python 3.12.12,
+Linux and an NVIDIA RTX 3090. Multiple-GPU display and partial sensor failures were
+tested with simulated devices; physical multi-GPU hardware remains unverified.
 
 The package uses V3 extension registration on supported backends and a V1
 fallback on older backends. It registers no executable workflow nodes. The V3
@@ -195,6 +240,11 @@ frontends, Windows and macOS have not been runtime-tested.
   environment and confirm the NVIDIA driver works. Restart ComfyUI afterwards.
 - **Readings stay dimmed:** select Resume if paused. Otherwise, hover over Pause
   for a request error, confirm ComfyUI is running and inspect its log.
+- **Power readings are missing:** the driver does not expose power draw for this
+  card, or the GPU is not an NVIDIA device NVML can read. The card shows N/A and
+  the rest of the readout keeps working.
+- **Clear cache says the clear is queued:** a prompt was still running. The memory
+  is released as soon as it finishes; run it again afterwards to see the totals.
 - **Old controls remain after an update:** hard-refresh the browser.
 
 To uninstall, remove the `ComfyUI_Vitals` folder from `custom_nodes` and restart
@@ -212,12 +262,27 @@ node --input-type=module --check < js/vitals.js
 Tests require psutil and aiohttp. ComfyUI and NVIDIA hardware are not required
 for the unit tests. Node.js is needed only for the JavaScript syntax check.
 
-The optional browser regression uses Playwright against an isolated running
+The optional browser regressions use Playwright against an isolated running
 ComfyUI server. Install Playwright in your test environment, then run
-`python tests/browser_visibility.py`. Set `VITALS_TEST_URL` (default
-`http://127.0.0.1:8189`) and `CHROME_PATH` to your test server and Chrome
-executable. It simulates visibility changes in the actual frontend and verifies
-history, polling suspension and resume gaps in both display modes.
+`python tests/browser_visibility.py`, `python tests/browser_topbar.py`,
+`python tests/browser_actionbar.py` or `python tests/browser_power.py`. Set
+`VITALS_TEST_URL` (default `http://127.0.0.1:8189`) and `CHROME_PATH` to your test
+server and Chrome executable.
+
+Start that server with only this package loaded, so the readout is not delayed by
+other custom nodes:
+
+```bash
+python main.py --port 8189 --listen 127.0.0.1 \
+  --disable-all-custom-nodes --whitelist-custom-nodes ComfyUI_Vitals
+```
+
+`browser_visibility.py` simulates visibility changes in the actual frontend and
+verifies history, polling suspension and resume gaps in both display modes.
+`browser_topbar.py` and `browser_actionbar.py` cover placement, live updates,
+self re-attach and the round trip back to the sidebar. `browser_power.py` checks
+the power card against the `/vitals/stats` payload and exercises both cache-clear
+entry points.
 
 ## Support
 

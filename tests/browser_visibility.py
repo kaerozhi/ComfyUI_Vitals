@@ -18,7 +18,8 @@ async def run():
             sample = dict(timestamp=1, cpu_percent=35,
                           ram=dict(used=8, total=10, percent=80),
                           gpus=[dict(id="0", name="Test GPU", utilization=75,
-                                     memory_used=12, memory_total=24, temperature=65)])
+                                     memory_used=12, memory_total=24, temperature=65,
+                                     power=210.5, power_limit=450)])
 
             async def respond(route):
                 requests.append(route.request.url)

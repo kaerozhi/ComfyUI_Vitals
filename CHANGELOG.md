@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Add a **PWR** card per GPU: board power draw in watts from NVML, plotted against
+  the card's enforced power limit. The sidebar card shows `Limit N W · N W
+  headroom`, compact placements show `draw / limit W`, and a GPU that is saturated
+  but drawing well under its limit is called out, since that points at the workflow
+  rather than the card.
+- Add **Clear cache** to the panel controls and **Clear memory cache** to the
+  canvas context menu. Both call the new `POST /vitals/purge` endpoint, which hands
+  `unload_models` and `free_memory` to ComfyUI's prompt worker, waits for the worker
+  to consume them, then reports the VRAM and RAM that came back. A clear requested
+  while a prompt is running is reported as queued instead of racing the prompt.
+- Scale the power card against the enforced limit instead of a fixed ceiling, with
+  coral at 85% of the limit, and fall back to a 600 W reference when a driver does
+  not report one.
+- Keep the top bar strip on screen when the frontend has not laid out its
+  right-hand actions yet: an action cluster that has not moved right is ignored and
+  the offset is recomputed on every refresh, instead of pushing the strip off the
+  left edge.
+- Add `tests/browser_power.py` covering the power card against the stats payload
+  and both cache-clear entry points, and extend the visibility fixture with power
+  fields.
 - Add **Top bar** and **Action bar** placements: the same single compact line with
   CPU, RAM, GPU and VRAM traces, either overlaid on the right of the ComfyUI top
   bar next to the user avatar, or appended as a second row of the action bar card

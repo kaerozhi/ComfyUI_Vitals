@@ -86,6 +86,20 @@ class Collector:
         else:
             self.gpu_status = "NVIDIA physical devices, system-wide" if self.devices else "No NVIDIA GPUs found"
 
+    def _power(self, handle):
+        """Board power draw and enforced limit in watts, when NVML reports them."""
+        readings = {}
+        for key, reader in (("power", "nvmlDeviceGetPowerUsage"),
+                            ("power_limit", "nvmlDeviceGetEnforcedPowerLimit")):
+            try:
+                milliwatts = getattr(self.nvml, reader)(handle)
+            except (self.nvml.NVMLError, AttributeError):
+                # An older pynvml may not expose the reading at all; power is optional.
+                milliwatts = None
+            readings[key] = (round(milliwatts / 1000, 1)
+                             if isinstance(milliwatts, (int, float)) and milliwatts >= 0 else None)
+        return readings
+
     def collect(self):
         if self.cpu_info is None:
             self.cpu_info = cpu_details()
@@ -101,7 +115,8 @@ class Collector:
         gpus = []
         for device_id, name, handle in self.devices:
             gpu = dict(id=device_id, name=name, utilization=None,
-                       memory_used=None, memory_total=None, temperature=None)
+                       memory_used=None, memory_total=None, temperature=None,
+                       power=None, power_limit=None)
             try:
                 gpu["utilization"] = self.nvml.nvmlDeviceGetUtilizationRates(handle).gpu
             except self.nvml.NVMLError:
@@ -115,6 +130,7 @@ class Collector:
                 gpu["temperature"] = self.nvml.nvmlDeviceGetTemperature(handle, self.nvml.NVML_TEMPERATURE_GPU)
             except self.nvml.NVMLError:
                 gpu["temperature"] = None
+            gpu.update(self._power(handle))
             gpus.append(gpu)
         return {
             "timestamp": time.time(), "cpu_percent": cpu, "cpu_info": self.cpu_info,

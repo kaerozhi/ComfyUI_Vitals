@@ -45,7 +45,92 @@ function memoryPercent(used, total) {
         ? percentage(used / total * 100) : null;
 }
 
-function metric(label) {
+function watts(value) {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0
+        ? `${value >= 100 ? Math.round(value) : value.toFixed(1)} W` : "N/A";
+}
+
+function gigabytes(value) {
+    return (value / 1024 ** 3).toFixed(1);
+}
+
+// Board power is an absolute reading, so its chart is scaled against the card's own
+// ceiling (the enforced limit) instead of a fixed 0-100% axis. Without a limit the
+// scale falls back to a desktop-sized reference so the line still has a range.
+const POWER_REFERENCE = 600;
+
+function powerScale(limit) {
+    const ceiling = typeof limit === "number" && Number.isFinite(limit) && limit > 0 ? limit : POWER_REFERENCE;
+    return (value) => (typeof value === "number" && Number.isFinite(value) && value >= 0
+        ? percentage(value / ceiling * 100) : null);
+}
+
+// The clear action lives outside the panel because the canvas menu can invoke it
+// while the sidebar has never been opened. One request at a time, and the button
+// that started it gets the result so a slow worker does not look like a dead click.
+let purgeInFlight = null;
+
+function toast(kind, title, description) {
+    const store = app.extensionManager?.toast;
+    if (typeof store?.[kind] === "function") {
+        store[kind](title, description ? { description } : undefined);
+        return;
+    }
+    console[kind === "error" ? "error" : "info"](`Vitals: ${title}${description ? ` — ${description}` : ""}`);
+}
+
+function describePurge(result) {
+    if (!result || typeof result !== "object") return "No response from ComfyUI.";
+    if (result.requested === false) return "A clear is already running.";
+    if (result.deferred) return "Queued: ComfyUI releases the memory when the running prompt finishes.";
+    const before = result.before ?? {};
+    const after = result.after ?? {};
+    const parts = [];
+    if (typeof before.vram_free === "number" && typeof after.vram_free === "number") {
+        const freed = after.vram_free - before.vram_free;
+        if (freed > 0) parts.push(`${gigabytes(freed)} GiB VRAM`);
+    }
+    if (typeof before.ram_available === "number" && typeof after.ram_available === "number") {
+        const freed = after.ram_available - before.ram_available;
+        if (freed > 0) parts.push(`${gigabytes(freed)} GiB RAM`);
+    }
+    if (typeof before.loaded_models === "number" && before.loaded_models > 0) {
+        parts.push(`${before.loaded_models} model${before.loaded_models === 1 ? "" : "s"} unloaded`);
+    }
+    const freed = parts.length ? `Freed ${parts.join(", ")}.` : "Caches cleared; nothing was holding memory.";
+    if (result.completed === false) return `${freed} ComfyUI did not confirm the release in time.`;
+    return freed;
+}
+
+async function clearMemoryCache() {
+    if (purgeInFlight) return purgeInFlight;
+    purgeInFlight = (async () => {
+        try {
+            const response = await api.fetchApi("/vitals/purge", { method: "POST" });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const result = await response.json();
+            const failed = result?.completed === false || result?.requested === false;
+            toast(failed ? "warning" : "success",
+                result?.deferred ? "Memory clear queued" : "Memory cache cleared",
+                describePurge(result));
+            return result;
+        } catch (error) {
+            toast("error", "Memory cache clear failed", error instanceof Error ? error.message : String(error));
+            throw error;
+        } finally {
+            purgeInFlight = null;
+        }
+    })();
+    return purgeInFlight;
+}
+
+// Every card is a value, a description and a 60-sample chart. The defaults suit a
+// percentage; `format`, `scale` and `level` let a card show an absolute reading
+// (power in watts) without losing the shared chart and level colouring.
+function metric(label, options = {}) {
+    const format = typeof options.format === "function" ? options.format : null;
+    const scale = typeof options.scale === "function" ? options.scale : percentage;
+    const level = typeof options.level === "function" ? options.level : null;
     const card = element("section", "vitals-metric");
     const heading = element("div", "vitals-metric-heading");
     const title = element("h3", "", label);
@@ -74,10 +159,14 @@ function metric(label) {
         card,
         update(next, description, compact = "") {
             compactDetail.textContent = compact;
-            const sample = percentage(next);
-            value.textContent = sample === null ? "N/A" : `${Math.round(sample)}%`;
+            const sample = scale(next);
+            value.textContent = format
+                ? format(next)
+                : sample === null ? "N/A" : `${Math.round(sample)}%`;
             detail.textContent = description;
-            card.dataset.level = sample === null ? "unknown" : sample >= 90 ? "high" : sample >= 70 ? "elevated" : "normal";
+            card.dataset.level = level
+                ? level(sample, next)
+                : sample === null ? "unknown" : sample >= 90 ? "high" : sample >= 70 ? "elevated" : "normal";
             card.title = `${label}: ${value.textContent}. ${description}`;
             if (gapPending && history.length && history.at(-1) !== null) history.push(null);
             gapPending = false;
@@ -190,6 +279,9 @@ function renderPanel(container) {
     const actionbar = element("button", "vitals-actionbar-toggle", "Action bar");
     actionbar.type = "button";
     actionbar.title = "Show the compact readout as a second row of the ComfyUI action bar";
+    const clear = element("button", "vitals-clear", "Clear cache");
+    clear.type = "button";
+    clear.title = "Unload cached models and drop the execution cache";
     const gpuLabel = element("label", "vitals-gpu-filter", "GPU");
     const gpuSelect = element("select");
     gpuSelect.setAttribute("aria-label", "GPU");
@@ -206,12 +298,12 @@ function renderPanel(container) {
     grip.hidden = true;
     grip.title = "Drag to move. Arrow keys move 10 pixels; Shift moves 40.";
     grip.setAttribute("aria-label", "Move Vitals bar");
-    controls.append(grip, intervalLabel, gpuLabel, pause, detach, topbar, actionbar);
+    controls.append(grip, intervalLabel, gpuLabel, pause, clear, detach, topbar, actionbar);
     const cpu = metric("CPU");
     const ram = metric("RAM");
     const gpuContainer = element("div", "vitals-gpus");
     const gpuStatus = element("p", "vitals-detail");
-    const footer = element("p", "vitals-footnote", "System-wide usage. Last 60 samples, 0–100%. Teal <70%, amber 70–89%, coral ≥90%. High GPU load is normal during generation.");
+    const footer = element("p", "vitals-footnote", "System-wide usage. Last 60 samples; CPU, RAM and GPU are 0–100%, power is watts against the card's enforced limit. Teal <70%, amber 70–89%, coral ≥90%. High GPU load with low power draw usually means the workflow is waiting on something else.");
     panel.append(header, controls, cpu.card, ram.card, gpuContainer, gpuStatus, footer);
     if (container) container.append(panel);
 
@@ -280,13 +372,25 @@ function renderPanel(container) {
 
     // Both host bars are Vue-managed and can be re-created at any time, so the strip
     // puts itself back whenever it loses its host.
+    // The top bar lays its right-hand actions out after the first paint, so measuring
+    // them too early reads a left edge near zero and would push the strip off screen.
+    // An action cluster that has not moved right yet is ignored, and the offset is
+    // recomputed on every refresh so a late layout still lands correctly.
+    function topbarOffset(hostRect, actions) {
+        const rect = actions?.getBoundingClientRect();
+        const placed = rect && rect.width > 0 && rect.left > hostRect.left + hostRect.width * 0.2;
+        const right = placed
+            ? Math.round(hostRect.right - rect.left) + 8
+            : Math.round(hostRect.width * 0.2);
+        return Math.max(12, Math.min(right, Math.round(hostRect.width) - 24));
+    }
+
     function positionTopbar(element) {
         if (!element?.getBoundingClientRect) return;
         const hostRect = element.getBoundingClientRect();
+        if (!hostRect.width) return;
         const actions = element.querySelector('[data-testid="integrated-tab-bar-actions"]');
-        const right = actions
-            ? Math.max(12, Math.round(hostRect.right - actions.getBoundingClientRect().left) + 8)
-            : Math.max(12, Math.round(hostRect.right - 64));
+        const right = topbarOffset(hostRect, actions);
         if (right === topbarRight) return;
         topbarRight = right;
         panel.style.right = `${right}px`;
@@ -483,7 +587,7 @@ function renderPanel(container) {
     function clearHistory() {
         cpu.clear();
         ram.clear();
-        for (const gpu of gpuCards.values()) { gpu.usage.clear(); gpu.memory.clear(); }
+        for (const gpu of gpuCards.values()) { gpu.usage.clear(); gpu.memory.clear(); gpu.power.clear(); }
     }
 
     function allowed() {
@@ -498,7 +602,7 @@ function renderPanel(container) {
         else {
             cpu.suspend();
             ram.suspend();
-            for (const gpu of gpuCards.values()) { gpu.usage.suspend(); gpu.memory.suspend(); }
+            for (const gpu of gpuCards.values()) { gpu.usage.suspend(); gpu.memory.suspend(); gpu.power.suspend(); }
         }
     }
 
@@ -526,13 +630,22 @@ function renderPanel(container) {
                 const usage = metric("GPU");
                 const memory = metric("VRAM");
                 memory.card.classList.add("vitals-metric-absolute");
+                // The enforced limit can change at runtime (power-limit tools), so the
+                // card reads it through a holder rather than capturing it once.
+                const limit = { value: device.power_limit };
+                const power = metric("PWR", {
+                    format: watts,
+                    scale: (value) => powerScale(limit.value)(value),
+                    level: (sample) => sample === null ? "unknown" : sample >= 85 ? "high" : sample >= 60 ? "elevated" : "normal",
+                });
+                power.card.classList.add("vitals-metric-power");
                 const shortName = element("h3", "vitals-device-short");
-                group.append(name, shortName, usage.card, memory.card);
+                group.append(name, shortName, usage.card, memory.card, power.card);
                 gpuContainer.append(group);
                 const option = element("option", "", `GPU ${device.id}`);
                 option.value = device.id;
                 gpuSelect.append(option);
-                cards = { group, name, shortName, usage, memory, option };
+                cards = { group, name, shortName, usage, memory, power, limit, option };
                 gpuCards.set(device.id, cards);
             }
             cards.name.textContent = `GPU ${device.id} · ${typeof device.name === "string" ? device.name : "Unknown"}`;
@@ -548,6 +661,22 @@ function renderPanel(container) {
             cards.memory.update(percent,
                 `${bytes(device.memory_used)} / ${bytes(device.memory_total)} · ${available} available`,
                 `${bytes(device.memory_used).replace(" GiB", "")} / ${bytes(device.memory_total)}`);
+            const limit = typeof device.power_limit === "number" && Number.isFinite(device.power_limit) && device.power_limit > 0
+                ? device.power_limit : null;
+            cards.limit.value = limit;
+            const draw = typeof device.power === "number" && Number.isFinite(device.power) && device.power >= 0
+                ? device.power : null;
+            const powerParts = [];
+            if (limit !== null) powerParts.push(`Limit ${Math.round(limit)} W`);
+            else powerParts.push("Power limit unavailable");
+            if (draw !== null && limit !== null) powerParts.push(`${Math.round(limit - draw)} W headroom`);
+            // A busy GPU drawing far less than its limit usually means the workflow is
+            // waiting on something else - CPU work, a slow disk, or a swap to system RAM.
+            if (draw !== null && limit !== null && percent !== null && percent >= 90 && draw < limit * 0.6) {
+                powerParts.push("low draw for this load");
+            }
+            cards.power.update(draw, powerParts.join(" · "),
+                limit !== null ? `${draw === null ? "N/A" : Math.round(draw)} / ${Math.round(limit)} W` : watts(draw));
         }
         for (const [id, cards] of gpuCards) {
             if (!current.has(id)) { cards.group.remove(); cards.option.remove(); gpuCards.delete(id); }
@@ -604,6 +733,23 @@ function renderPanel(container) {
         pause.setAttribute("aria-pressed", String(paused));
         sync();
     });
+    clear.addEventListener("click", async () => {
+        if (clear.disabled) return;
+        clear.disabled = true;
+        const label = clear.textContent;
+        clear.textContent = "Clearing…";
+        try {
+            await clearMemoryCache();
+            // The point of clearing is to see the memory come back, so re-read at once
+            // instead of waiting for the next interval tick.
+            sync(false);
+        } catch (error) {
+            console.debug("Vitals cache clear failed:", error);
+        } finally {
+            clear.disabled = false;
+            clear.textContent = label;
+        }
+    });
     interval.addEventListener("change", () => {
         preferences.interval = Number(interval.value);
         savePreferences();
@@ -647,6 +793,19 @@ function renderPanel(container) {
 
 app.registerExtension({
     name: "ComfyUI.Vitals",
+    // The canvas menu is reachable without opening the sidebar, which is exactly when
+    // a stale model from the previous workflow is noticed: it belongs here as well as
+    // on the readout itself.
+    getCanvasMenuItems() {
+        return [
+            null,
+            {
+                content: "Clear memory cache",
+                title: "Unload cached models and drop the execution cache",
+                callback: () => { void clearMemoryCache().catch(() => {}); },
+            },
+        ];
+    },
     setup() {
         const sidebarApi = typeof app.extensionManager?.registerSidebarTab === "function";
         if (!sidebarApi) {

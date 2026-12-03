@@ -1,5 +1,6 @@
 import asyncio
 import importlib.util
+import json
 from pathlib import Path
 import sys
 import threading
@@ -14,6 +15,7 @@ package.__path__ = [str(ROOT)]
 sys.modules[PACKAGE] = package
 collector_module = __import__(f"{PACKAGE}.collector", fromlist=["Collector"])
 service_module = __import__(f"{PACKAGE}.service", fromlist=["SamplingService"])
+purge_module = __import__(f"{PACKAGE}.purge", fromlist=["purge"])
 
 
 class CollectorTests(unittest.TestCase):
@@ -110,6 +112,145 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(result["gpus"][1]["utilization"], 75)
         nvml.nvmlShutdown.assert_called_once()
 
+    def test_power_is_reported_in_watts(self):
+        nvml = Mock(NVMLError=Exception)
+        nvml.nvmlDeviceGetCount.return_value = 1
+        nvml.nvmlDeviceGetHandleByIndex.return_value = "a"
+        nvml.nvmlDeviceGetName.return_value = "GPU A"
+        nvml.nvmlDeviceGetPowerUsage.return_value = 123456
+        nvml.nvmlDeviceGetEnforcedPowerLimit.return_value = 450000
+        with patch.dict(sys.modules, {"pynvml": nvml}):
+            collector = collector_module.Collector()
+            gpu = collector.collect()["gpus"][0]
+            collector.close()
+        self.assertEqual(gpu["power"], 123.5)
+        self.assertEqual(gpu["power_limit"], 450.0)
+
+    def test_power_failures_stay_none_without_losing_the_gpu(self):
+        class NVError(Exception):
+            pass
+        nvml = Mock(NVMLError=NVError)
+        nvml.nvmlDeviceGetCount.return_value = 1
+        nvml.nvmlDeviceGetHandleByIndex.return_value = "a"
+        nvml.nvmlDeviceGetName.return_value = "GPU A"
+        nvml.nvmlDeviceGetPowerUsage.side_effect = NVError()
+        nvml.nvmlDeviceGetEnforcedPowerLimit.side_effect = NVError()
+        with patch.dict(sys.modules, {"pynvml": nvml}):
+            collector = collector_module.Collector()
+            gpu = collector.collect()["gpus"][0]
+            collector.close()
+        self.assertIsNone(gpu["power"])
+        self.assertIsNone(gpu["power_limit"])
+
+    def test_missing_power_readings_are_not_an_error(self):
+        # An older pynvml simply has no power entry points at all.
+        nvml = types.SimpleNamespace(
+            NVMLError=Exception,
+            NVML_TEMPERATURE_GPU=0,
+            nvmlInit=lambda: None,
+            nvmlShutdown=lambda: None,
+            nvmlDeviceGetCount=lambda: 1,
+            nvmlDeviceGetHandleByIndex=lambda index: "a",
+            nvmlDeviceGetName=lambda handle: "GPU A",
+            nvmlDeviceGetUtilizationRates=lambda handle: types.SimpleNamespace(gpu=10),
+            nvmlDeviceGetMemoryInfo=lambda handle: types.SimpleNamespace(used=1, total=2),
+            nvmlDeviceGetTemperature=lambda handle, sensor: 40,
+        )
+        with patch.dict(sys.modules, {"pynvml": nvml}):
+            collector = collector_module.Collector()
+            gpu = collector.collect()["gpus"][0]
+            collector.close()
+        self.assertEqual(gpu["utilization"], 10)
+        self.assertIsNone(gpu["power"])
+        self.assertIsNone(gpu["power_limit"])
+
+
+class PurgeTests(unittest.IsolatedAsyncioTestCase):
+    def queue(self, flags=None, remaining=0, consume_after=0):
+        """A PromptQueue stand-in; the flags vanish after ``consume_after`` polls."""
+        state = dict(flags or {})
+        polls = [0]
+        queue = Mock()
+        queue.get_tasks_remaining.return_value = remaining
+
+        def read(reset=True):
+            if reset:
+                seen = dict(state)
+                state.clear()
+                return seen
+            polls[0] += 1
+            if consume_after is not None and polls[0] > consume_after:
+                state.clear()
+            return dict(state)
+
+        queue.get_flags.side_effect = read
+        queue.set_flag.side_effect = lambda name, data: state.__setitem__(name, data)
+        return queue
+
+    def management(self, models=None):
+        module = Mock()
+        module.loaded_models.return_value = models if models is not None else []
+        module.get_free_memory.return_value = 8 * 1024 ** 3
+        module.get_total_memory.return_value = 24 * 1024 ** 3
+        return module
+
+    async def run_purge(self, queue, management=None, wait=1.0):
+        server = types.ModuleType("server")
+        server.PromptServer = types.SimpleNamespace(instance=types.SimpleNamespace(prompt_queue=queue))
+        comfy = types.ModuleType("comfy")
+        comfy.model_management = management or self.management()
+        modules = {"server": server, "comfy": comfy, "comfy.model_management": comfy.model_management}
+        with patch.dict(sys.modules, modules), patch.object(purge_module, "_running", False):
+            return await purge_module.purge(wait=wait)
+
+    async def test_idle_worker_consumes_both_flags(self):
+        queue = self.queue()
+        result = await self.run_purge(queue)
+        self.assertTrue(result["requested"])
+        self.assertFalse(result["deferred"])
+        self.assertTrue(result["completed"])
+        self.assertEqual(queue.set_flag.call_args_list,
+                         [unittest.mock.call("unload_models", True), unittest.mock.call("free_memory", True)])
+
+    async def test_running_prompt_defers_to_the_worker(self):
+        queue = self.queue(remaining=1)
+        result = await self.run_purge(queue)
+        self.assertTrue(result["deferred"])
+        self.assertTrue(result["busy"])
+        self.assertIsNone(result["completed"])
+        self.assertIsNone(result["after"])
+        self.assertEqual(queue.set_flag.call_count, 2)
+
+    async def test_unread_flags_report_incomplete(self):
+        queue = Mock()
+        queue.get_tasks_remaining.return_value = 0
+        queue.get_flags.return_value = {"free_memory": True}
+        result = await self.run_purge(queue, wait=0.2)
+        self.assertFalse(result["completed"])
+        self.assertIsNotNone(result["after"])
+
+    async def test_flags_without_reset_support_still_reports(self):
+        queue = Mock()
+        queue.get_tasks_remaining.return_value = 0
+        queue.get_flags.side_effect = TypeError("unexpected keyword argument 'reset'")
+        result = await self.run_purge(queue, wait=0.1)
+        self.assertTrue(result["requested"])
+        self.assertIsNone(result["completed"])
+
+    async def test_concurrent_purge_is_refused(self):
+        queue = self.queue()
+        with patch.object(purge_module, "_running", True):
+            result = await purge_module.purge(wait=0.1)
+        self.assertFalse(result["requested"])
+        self.assertIsNone(result["completed"])
+        queue.set_flag.assert_not_called()
+
+    async def test_snapshot_survives_a_missing_backend(self):
+        with patch.dict(sys.modules, {"comfy.model_management": None}):
+            readings = purge_module.snapshot()
+        self.assertIsNone(readings["loaded_models"])
+        self.assertIsNone(readings["vram_free"])
+
 
 class ServiceTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -182,15 +323,40 @@ class RegistrationTests(unittest.TestCase):
     def load(self, api):
         spec = importlib.util.spec_from_file_location("vitals_registration", ROOT / "__init__.py")
         module = importlib.util.module_from_spec(spec)
+        self.routes = {}
+
+        def register(method):
+            def decorator(path):
+                def keep(function):
+                    self.routes[(method, path)] = function
+                    return function
+                return keep
+            return decorator
+
         server = types.ModuleType("server")
         server.PromptServer = types.SimpleNamespace(instance=types.SimpleNamespace(
-            routes=types.SimpleNamespace(get=lambda path: lambda function: function),
+            routes=types.SimpleNamespace(get=register("GET"), post=register("POST")),
             app=types.SimpleNamespace(on_cleanup=[])))
         with patch.dict(sys.modules, {"vitals_registration": module, "server": server,
                                      "comfy_api": types.ModuleType("comfy_api"), "comfy_api.latest": api}):
             spec.loader.exec_module(module)
         module.service.executor.shutdown()
         return module
+
+    def test_both_endpoints_are_registered(self):
+        self.load(None)
+        self.assertEqual(sorted(self.routes), [("GET", "/vitals/stats"), ("POST", "/vitals/purge")])
+
+    def test_purge_endpoint_returns_the_worker_result(self):
+        module = self.load(None)
+        handler = self.routes[("POST", "/vitals/purge")]
+        result = {"requested": True, "deferred": False, "busy": False,
+                  "completed": True, "before": {}, "after": {}}
+        with patch.object(module.purge, "purge", new=AsyncMock(return_value=result)):
+            response = asyncio.run(handler(None))
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertEqual(json.loads(response.text), result)
 
     def test_v3_is_the_only_exported_path(self):
         api = types.SimpleNamespace(ComfyExtension=type("ComfyExtension", (), {}))

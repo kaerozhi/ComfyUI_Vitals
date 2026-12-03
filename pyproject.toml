@@ -1,7 +1,7 @@
 [project]
 name = "comfyui-vitals"
-version = "0.1.0"
-description = "A lightweight resource monitor for ComfyUI with CPU, RAM, NVIDIA GPU, VRAM and temperature readings."
+version = "0.2.0"
+description = "A lightweight resource monitor for ComfyUI with CPU, RAM, NVIDIA GPU, VRAM, temperature and power readings, plus on-demand cache clearing."
 requires-python = ">=3.10"
 dependencies = ["psutil>=5.9.8", "nvidia-ml-py>=12.560.30"]
 license = { file = "LICENSE" }
