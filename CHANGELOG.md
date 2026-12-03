@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-03
+
 - Add a **PWR** card per GPU: board power draw in watts from NVML, plotted against
   the card's enforced power limit. The sidebar card shows `Limit N W · N W
   headroom`, compact placements show `draw / limit W`, and a GPU that is saturated
