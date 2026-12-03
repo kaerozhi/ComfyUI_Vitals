@@ -1,10 +1,15 @@
-# ComfyUI-Vitals - Resource monitor for ComfyUI
+# ComfyUI-Vitals-Plus - Resource monitor for ComfyUI
 
 A lightweight resource monitor for ComfyUI with CPU, RAM, NVIDIA GPU, VRAM,
 temperature and board power readings. View usage in the sidebar, pin a compact
 line to the top bar, or detach a movable bar while working on your workflow. It
 can also drop cached models and execution outputs on demand. No workflow nodes or
 connections are required.
+
+This is a fork of [bradsec/ComfyUI_Vitals](https://github.com/bradsec/ComfyUI_Vitals)
+that adds GPU board power monitoring and on-demand cache clearing. It is published
+to the registry as `comfyui-vitals-plus`, because the upstream `comfyui-vitals` id
+belongs to the original author.
 
 ## Features
 
@@ -117,8 +122,15 @@ There is no node to search for in the Add Node menu.
 
 ### ComfyUI Manager
 
-Use the manual installation instructions above. Manager and registry
-installation have not been verified.
+Search for **ComfyUI Vitals Plus** in ComfyUI Manager, or install it from the
+registry:
+
+```bash
+comfy node install comfyui-vitals-plus
+```
+
+The registry package is published as `comfyui-vitals-plus`, because the upstream
+`comfyui-vitals` id belongs to the original author.
 
 ## Usage
 

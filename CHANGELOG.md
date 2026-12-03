@@ -4,6 +4,9 @@
 
 ## 0.2.0 - 2026-12-03
 
+- Publish as `comfyui-vitals-plus` under the `kaerozhi` publisher. The upstream
+  `comfyui-vitals` id belongs to the original author, so this fork needs its own
+  registry entry, repository URL and MIT license file.
 - Add a **PWR** card per GPU: board power draw in watts from NVML, plotted against
   the card's enforced power limit. The sidebar card shows `Limit N W · N W
   headroom`, compact placements show `draw / limit W`, and a GPU that is saturated
