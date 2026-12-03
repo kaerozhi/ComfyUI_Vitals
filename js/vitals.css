@@ -116,14 +116,35 @@
 
 /* Compact readout strip. Two hosts share these rules: the top bar, where the strip
    is overlaid on the right of the workflow tab row, and the action bar, where it is
-   appended as a second row of the card. */
+   appended as a second row of the card.
+   Every changing value is pinned to a fixed width below. Without that the strip
+   resizes as readings change ("7%" to "100%", "32.6 W" to "1999.9 W"), and because
+   the action bar card is sized by its widest row, each change would drag the card's
+   left edge -- and the menu row above it -- sideways. */
 :is(.vitals-topbar, .vitals-actionbar) {
-    display: flex; align-items: center; gap: 14px;
+    display: flex; align-items: center; gap: 9px;
     width: max-content;
     color: var(--fg-color, #ddd);
     font-size: 11px; line-height: 1;
     background: transparent; border: 0; box-shadow: none;
     pointer-events: auto;
+    font-variant-numeric: tabular-nums;
+}
+/* Widths are sized for the longest reading each card can produce, so nothing
+   reflows or truncates in normal use: "100%", "1999.9 W", "191.9 / 192.0 GiB"
+   and "2000 / 2000 W". Labels are left alone because they never change. */
+:is(.vitals-topbar, .vitals-actionbar) .vitals-value {
+    display: inline-block; width: 38px;
+    text-align: right; white-space: nowrap; overflow: hidden;
+}
+:is(.vitals-topbar, .vitals-actionbar) .vitals-metric-power .vitals-value { width: 60px; }
+:is(.vitals-topbar, .vitals-actionbar) .vitals-metric-absolute .vitals-compact-detail {
+    display: inline-block; width: 90px;
+    text-align: right; white-space: nowrap; overflow: hidden;
+}
+:is(.vitals-topbar, .vitals-actionbar) .vitals-metric-power .vitals-compact-detail {
+    display: inline-block; width: 70px;
+    text-align: right; white-space: nowrap; overflow: hidden;
 }
 :is(.vitals-topbar, .vitals-actionbar) .vitals-header,
 :is(.vitals-topbar, .vitals-actionbar) .vitals-footnote,
@@ -140,11 +161,11 @@
 }
 :is(.vitals-topbar, .vitals-actionbar) .vitals-metric-heading h3 { font-size: 9px; letter-spacing: 0.06em; opacity: 0.7; }
 :is(.vitals-topbar, .vitals-actionbar) .vitals-value { font-size: 12px; }
-:is(.vitals-topbar, .vitals-actionbar) .vitals-chart { width: 52px; height: 20px; margin: 0; }
+:is(.vitals-topbar, .vitals-actionbar) .vitals-chart { width: 40px; height: 20px; margin: 0; }
 :is(.vitals-topbar, .vitals-actionbar) .vitals-chart-marker { display: none; }
 :is(.vitals-topbar, .vitals-actionbar) .vitals-metric-absolute .vitals-compact-detail,
 :is(.vitals-topbar, .vitals-actionbar) .vitals-metric-power .vitals-compact-detail {
-    display: inline; height: auto; margin: 0; font-size: 9px; opacity: 0.6;
+    height: auto; margin: 0; font-size: 9px; opacity: 0.6;
 }
 :is(.vitals-topbar, .vitals-actionbar) .vitals-gpus,
 :is(.vitals-topbar, .vitals-actionbar) .vitals-gpu { display: inline-flex; align-items: center; gap: 12px; }

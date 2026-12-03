@@ -22,6 +22,12 @@
 - Add `tests/browser_power.py` covering the power card against the stats payload
   and both cache-clear entry points, and extend the visibility fixture with power
   fields.
+- Stop the readout strip from resizing as its readings change. Every value cell in
+  the compact strip is now pinned to the width of the longest reading it can show,
+  with tabular figures and right alignment, so `7%` and `100%` occupy the same space.
+  Previously the action bar card, which is sized by its widest row, dragged its own
+  left edge -- and the menu row above it -- sideways on every refresh. Both
+  placements are now checked for that drift in the browser tests.
 - Add **Top bar** and **Action bar** placements: the same single compact line with
   CPU, RAM, GPU and VRAM traces, either overlaid on the right of the ComfyUI top
   bar next to the user avatar, or appended as a second row of the action bar card

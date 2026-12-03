@@ -58,6 +58,11 @@ right-aligned so the readings sit under that card's own controls. The card is a
 flex column sized by its first row, so the extra row does not widen it, and the
 row is independent of the workflow tabs.
 
+Each value in that line is pinned to the width of the longest reading it can show,
+with tabular figures and right alignment, so `7%` and `100%` take the same space
+and nothing shifts sideways as the numbers change. Without that, the action bar
+card would resize on every refresh and drag its own menu row along with it.
+
 ## Requirements
 
 - A working ComfyUI installation with the custom-sidebar extension API.

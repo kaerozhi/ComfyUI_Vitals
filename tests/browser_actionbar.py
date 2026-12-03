@@ -102,6 +102,34 @@ async def run():
             after = await charts.evaluate_all("nodes => nodes.map(n => n.getAttribute('d'))")
             assert all(len(new) > len(old) for old, new in zip(before, after)), (before, after)
 
+            # The card is sized by its widest row, so a reading that changes width would
+            # drag the card's left edge -- and the menu row above it -- sideways. Drive
+            # the cells through their widest and narrowest readings and require the card
+            # to hold still. The sweep runs inside one evaluate call so the poll timer
+            # cannot overwrite the injected text halfway through.
+            drift = await strip.evaluate("""el => {
+                const card = el.parentElement;
+                const cells = [...el.querySelectorAll('.vitals-value, .vitals-compact-detail')]
+                    .filter(node => node.offsetParent !== null);
+                const worst = ['100%', '1999.9 W', '191.9 / 192.0 GiB', '2000 / 2000 W'];
+                const original = cells.map(node => node.textContent);
+                const seen = [];
+                for (const text of [...worst, '0%', '1 W']) {
+                    cells.forEach(node => { node.textContent = text; });
+                    const box = card.getBoundingClientRect();
+                    seen.push([Math.round(box.x), Math.round(box.width)]);
+                    void el.offsetWidth;
+                }
+                cells.forEach((node, index) => { node.textContent = original[index]; });
+                const xs = seen.map(entry => entry[0]);
+                const ws = seen.map(entry => entry[1]);
+                return { x: Math.max(...xs) - Math.min(...xs),
+                         width: Math.max(...ws) - Math.min(...ws),
+                         samples: seen.length };
+            }""")
+            assert drift["x"] <= 1 and drift["width"] <= 1, \
+                f"readings of different widths move the action bar card: {drift}"
+
             card = page.locator(CARD)
             box = await card.bounding_box()
             await page.screenshot(path=shot)
@@ -134,6 +162,8 @@ async def run():
                   f"card cap {geometry['maxHeight']}px")
             print("     not in the tab row, card not widened, live charts, "
                   "self re-attach, Dock returns to the sidebar")
+            print(f"     card holds still across readings: x drift {drift['x']}px, "
+                  f"width drift {drift['width']}px over {drift['samples']} samples")
             print(f"     screenshots: {shot}")
         finally:
             await browser.close()
